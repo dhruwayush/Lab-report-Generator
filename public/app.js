@@ -24,6 +24,8 @@ const WHY = {
   refused: 'Gemini would not read this file. Fill the details in by hand.',
   invalid_json: 'The reading came back incomplete. Try again, with fewer pages at a time.',
   too_large: 'Those pages are too large to send together. Upload fewer at a time.',
+  slow: 'Gemini took too long to answer. Try again, or upload fewer pages at a time.',
+  busy: 'Gemini is overloaded just now. Wait a minute and try again.',
   offline: 'The server could not be reached. Check the internet connection and try again.',
 };
 
@@ -88,8 +90,9 @@ async function ask(files, doing, work) {
     const images = await forGemini(got.pages);
     if (busy.signal.aborted) throw { code: 'cancelled' };
     const order = images.length ? `The ${images.length} image(s) are the pages in order.` : 'The readings are in the sheet contents at the end.';
-    say(doing + ' This can take a minute.', false, true);
-    const ans = await Platform.read(work.prompt(Lab.fmtDate(new Date()), order, got.text), images, busy.signal);
+    const from = Date.now(), tick = () => { const s = Math.round((Date.now() - from) / 1000); $('status-text').textContent = `${doing} ${s} seconds so far. It can take a minute or two.`; };
+    say(doing, false, true); tick(); const clock = setInterval(tick, 5000);
+    let ans; try { ans = await Platform.read(work.prompt(Lab.fmtDate(new Date()), order, got.text), images, busy.signal); } finally { clearInterval(clock); }
     work.done(Array.isArray(ans) ? ans : Array.isArray(ans?.reports) ? ans.reports : [ans]);
   } catch (e) {
     if (e?.code === 'cancelled') say('Stopped.');

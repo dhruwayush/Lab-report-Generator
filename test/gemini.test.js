@@ -26,6 +26,8 @@ test('failures become plain codes', async () => {
   assert.equal(await code(never, {}), 'no_key');
   assert.equal(await code(answer({}, 429)), 'rate_limited');
   assert.equal(await code(answer({ error: { message: 'API key not valid.' } }, 400)), 'bad_key');
+  assert.equal(await code(answer({}, 503)), 'busy');
+  assert.equal(await code(async () => { throw new DOMException('late', 'TimeoutError'); }), 'slow');
   assert.equal(await code(answer({}, 404)), 'bad_model');
   assert.equal(await code(says('[{"type":', 'MAX_TOKENS')), 'invalid_json');
   assert.equal(await code(answer({ promptFeedback: { blockReason: 'OTHER' } })), 'refused');
