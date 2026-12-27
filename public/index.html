@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lab report maker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="in">
+    <div><h1>Lab report maker</h1><p>Divisional Research Laboratory, P.W.D. Baloda Bazar</p></div>
+    <nav><button id="b-new" type="button">New job</button><button id="b-jobs" type="button" aria-expanded="false" aria-controls="jobs">Saved jobs</button></nav>
+  </div>
+</header>
+<section id="jobs" hidden aria-label="Saved jobs"><div class="in"><p id="jobs-note">Loading saved jobs…</p><ul id="job-list"></ul></div></section>
+
+<main class="in">
+  <section class="drops" aria-label="Upload">
+    <div class="drop" id="d-letter">
+      <h2>1. Client's letter</h2>
+      <p>Scan, photo or PDF, with the sample sheet. Hindi is fine.</p>
+      <label class="btn">Choose letter<input id="f-letter" type="file" accept=".pdf,image/jpeg,image/png,image/webp" multiple></label>
+    </div>
+    <div class="drop y" id="d-read">
+      <h2>2. Readings</h2>
+      <p id="read-help">Type them in the yellow cells, or upload the register page or Excel sheet once the letter is in.</p>
+      <label class="btn">Choose readings<input id="f-read" type="file" accept=".pdf,image/jpeg,image/png,image/webp,.xlsx,.xls,.csv" multiple></label>
+    </div>
+  </section>
+  <div id="status" role="status" hidden><span id="status-text"></span><button id="b-stop" type="button" hidden>Stop</button></div>
+  <form id="pass" hidden><label class="f">App password<input id="pass-in" type="password" autocomplete="current-password" required></label><button class="btn">Continue</button></form>
+
+  <p class="blank">Or add a page without a letter: <span id="blank-btns"></span></p>
+
+  <div id="work" hidden>
+    <div class="scroll" id="tabs" role="tablist" aria-label="Report pages"></div>
+    <div class="cols">
+      <form id="form" autocomplete="off"></form>
+      <aside>
+        <div class="bar">
+          <div class="seg"><button id="v-report" type="button" aria-pressed="true">Report</button><button id="v-letter" type="button" aria-pressed="false">Letter</button></div>
+          <button id="b-one" type="button" class="btn">Download this page</button>
+          <button id="b-all" type="button" class="btn alt">Download all ready</button>
+        </div>
+        <div id="checks" aria-live="polite"></div>
+        <div id="sheet"><canvas id="canvas" aria-label="Preview of the report page"></canvas></div>
+        <div id="letter" hidden></div>
+      </aside>
+    </div>
+  </div>
+</main>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="vendor/pdf.min.js"></script>
+<script src="calc.js"></script>
+<script src="report-pdf.js"></script>
+<script src="prompts.js"></script>
+<script src="platform.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

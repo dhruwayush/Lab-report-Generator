@@ -1,0 +1,8 @@
+{
+  "name": "lab-report-generator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Client letter and lab readings in, print-ready test report PDF out",
+  "scripts": { "start": "node server.js", "test": "node --test" },
+  "engines": { "node": ">=20.12" }
+}

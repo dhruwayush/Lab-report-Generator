@@ -1,0 +1,80 @@
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1b1614);--ink:light-dark(#201a17,#f3ece6);--soft:light-dark(#6a5d56,#b9aaa1);--line:light-dark(#d9d2cc,#453a35);--panel:light-dark(#f3f1ef,#27201d);
+--brick:#7d2a1c;--act:light-dark(#7d2a1c,#e58d76);--on-act:light-dark(#fff,#22100b);--cell:light-dark(#fff2a8,#4d4210);--cell-line:light-dark(#cdb23c,#a38f35);--bad:light-dark(#a31515,#ff9d8f);--good:light-dark(#1d6b35,#8fd6a1)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Mukta,"Noto Sans",system-ui,sans-serif;overflow-x:clip}
+.in{max-width:1240px;margin:0 auto;padding-inline:16px}
+header{background:var(--brick);color:#fff}
+header .in{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;align-items:center;padding-block:16px}
+h1{font-size:32px;line-height:1.05;margin:0;font-weight:700}
+header p{margin:4px 0 0}
+h2,h3{margin:0;font-size:19px;line-height:1.25}
+h3{font-size:17px;margin:22px 0 8px}
+nav{display:flex;gap:8px}
+button,.btn{font-family:inherit;font-size:16px;font-weight:600;line-height:1.2;min-height:44px;padding:9px 16px;border-radius:6px;border:1px solid var(--act);background:transparent;color:var(--act);cursor:pointer}
+nav button{color:#fff;border-color:#ffffff99}
+.btn{background:var(--act);color:var(--on-act);display:inline-flex;align-items:center}
+.btn.alt{background:transparent;color:var(--act)}
+button:disabled{opacity:.5;cursor:not-allowed}
+:focus-visible,.btn:focus-within{outline:3px solid light-dark(#1f5fbf,#8ab8ff);outline-offset:2px}
+.btn input{position:absolute;opacity:0;width:1px;height:1px}
+#jobs{background:var(--panel);padding-block:12px}
+#jobs p{margin:4px 0}
+#job-list{list-style:none;margin:0;padding:0;max-height:320px;overflow:auto}
+#job-list li{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding:6px 0}
+#job-list .open{flex:1;text-align:start;border:0;color:var(--ink)}
+#job-list small{display:block;color:var(--soft);font-weight:400;font-size:14px}
+main{padding-block:20px 60px}
+.drops{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.drop{background:var(--panel);border:2px dashed var(--line);border-radius:8px;padding:18px}
+.drop.y{background:var(--cell);border-color:var(--cell-line)}
+.drop.over{border-color:var(--act);border-style:solid}
+.drop p{margin:4px 0 14px}
+#status{display:flex;gap:12px;align-items:center;margin-top:14px;padding:10px 14px;background:var(--panel);border-radius:6px}
+#status.bad{color:var(--bad);font-weight:600}
+#status span{flex:1;overflow-wrap:anywhere}
+.blank{margin:14px 0 0;color:var(--soft)}
+.blank button{min-height:36px;padding:4px 12px;margin:3px}
+#work{margin-top:18px;border-top:1px solid var(--line);padding-top:16px}
+.scroll{overflow-x:auto}
+#tabs{display:flex;gap:6px;padding:4px}
+#tabs button{flex:none;max-width:250px;text-align:start;color:var(--ink);border-color:var(--line)}
+#tabs button span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tabs small{display:block;font-weight:400;font-size:14px;color:var(--soft)}
+#tabs small.good{color:var(--good)}
+#tabs [aria-selected=true]{border:2px solid var(--act);background:var(--panel)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;margin-top:12px}
+aside{position:sticky;top:10px;align-self:start;max-height:calc(100vh - 20px);overflow:auto}
+label.f{display:block;margin-bottom:10px;font-size:15px;color:var(--soft)}
+input:not([type=file],[type=checkbox]),textarea{width:100%;font:16px/1.4 Mukta,"Noto Sans",system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:9px 10px;min-height:44px}
+textarea{resize:vertical;field-sizing:content}
+input.r{background:var(--cell)!important;border-color:var(--cell-line)!important}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 12px}
+table{border-collapse:collapse;width:100%}
+th{font-size:14px;line-height:1.2;font-weight:600;color:var(--soft);text-align:start;padding:4px;vertical-align:bottom}
+td{padding:3px 4px}
+td.o{font-weight:600;white-space:nowrap}
+td input{min-width:62px}
+td button{min-height:36px;padding:2px 10px;border-color:var(--line)}
+.foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.foot b{margin-inline-start:auto}
+.hint{color:var(--soft);font-size:15px;margin:4px 0 8px}
+.unsure{background:var(--panel);border-radius:6px;padding:10px 14px;margin-bottom:12px}
+.unsure ul{margin:4px 0 6px;padding-inline-start:20px}
+label.tick{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--act);flex:none}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.seg{display:flex;margin-inline-end:auto}
+.seg button{border-radius:6px 0 0 6px}.seg button+button{border-radius:0 6px 6px 0;border-inline-start:0}
+.seg [aria-pressed=true]{background:var(--panel);text-decoration:underline;text-underline-offset:4px}
+#checks{font-size:15px;margin-bottom:8px}
+#checks p{margin:2px 0}
+#checks .bad{color:var(--bad)}#checks .good{color:var(--good);font-weight:600}
+#checks b{font-weight:700}
+#sheet canvas,#letter img{width:100%;height:auto;display:block;background:#fff;border:1px solid var(--line)}
+#letter img{margin-bottom:8px}
+@media(max-width:880px){.cols{grid-template-columns:minmax(0,1fr)}aside{position:static;max-height:none}}
+@media(max-width:560px){.drops{grid-template-columns:minmax(0,1fr)}.g3{grid-template-columns:minmax(0,1fr)}.bar .btn{flex:1}}
+#pass{display:flex;gap:10px;align-items:end;max-width:420px;margin-top:12px}#pass label{flex:1;margin:0}
