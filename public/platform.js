@@ -6,7 +6,7 @@
   window.Platform = {
     setPassword(p) { try { sessionStorage.setItem(PASS, p.trim()); } catch {} },
 
-    // Resolves with the parsed JSON answer; rejects with {code}
+    // Resolves with {answer, model, backup}; rejects with {code}
     async read(prompt, images, signal) {
       let password = ''; try { password = sessionStorage.getItem(PASS) || ''; } catch {}
       const body = JSON.stringify({ prompt, images: await Promise.all(images.map(base64)) });
@@ -16,7 +16,7 @@
       const out = await res.json().catch(() => null);
       if (signal.aborted) throw { code: 'cancelled' };
       if (!res.ok || !out || !('answer' in out)) throw { code: out?.code === 'password' && password ? 'wrong_password' : out?.code || (res.status === 413 ? 'too_large' : 'failed') };
-      return out.answer;
+      return out;
     },
 
     savePdf(blob, filename) {

@@ -25,7 +25,7 @@ const WHY = {
   invalid_json: 'The reading came back incomplete. Try again, with fewer pages at a time.',
   too_large: 'Those pages are too large to send together. Upload fewer at a time.',
   slow: 'Gemini took too long to answer. Try again, or upload fewer pages at a time.',
-  busy: 'Gemini is overloaded just now. Wait a minute and try again.',
+  busy: 'Every Gemini model is overloaded just now. Wait a few minutes and try again, or add a page by hand below.',
   offline: 'The server could not be reached. Check the internet connection and try again.',
 };
 
@@ -92,8 +92,10 @@ async function ask(files, doing, work) {
     const order = images.length ? `The ${images.length} image(s) are the pages in order.` : 'The readings are in the sheet contents at the end.';
     const from = Date.now(), tick = () => { const s = Math.round((Date.now() - from) / 1000); $('status-text').textContent = `${doing} ${s} seconds so far. It can take a minute or two.`; };
     say(doing, false, true); tick(); const clock = setInterval(tick, 5000);
-    let ans; try { ans = await Platform.read(work.prompt(Lab.fmtDate(new Date()), order, got.text), images, busy.signal); } finally { clearInterval(clock); }
+    let reply; try { reply = await Platform.read(work.prompt(Lab.fmtDate(new Date()), order, got.text), images, busy.signal); } finally { clearInterval(clock); }
+    const ans = reply.answer;
     work.done(Array.isArray(ans) ? ans : Array.isArray(ans?.reports) ? ans.reports : [ans]);
+    if (reply.backup) say(`${$('status-text').textContent} Gemini was busy, so a backup model (${reply.model}) read this. Check it extra carefully.`);
   } catch (e) {
     if (e?.code === 'cancelled') say('Stopped.');
     else {
