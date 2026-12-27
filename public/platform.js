@@ -4,7 +4,7 @@
   const base64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
 
   window.Platform = {
-    setPassword(p) { try { sessionStorage.setItem(PASS, p); } catch {} },
+    setPassword(p) { try { sessionStorage.setItem(PASS, p.trim()); } catch {} },
 
     // Resolves with the parsed JSON answer; rejects with {code}
     async read(prompt, images, signal) {
@@ -15,7 +15,7 @@
       catch (e) { throw { code: signal.aborted ? 'cancelled' : 'offline' }; }
       const out = await res.json().catch(() => null);
       if (signal.aborted) throw { code: 'cancelled' };
-      if (!res.ok || !out || !('answer' in out)) throw { code: out?.code || (res.status === 413 ? 'too_large' : 'failed') };
+      if (!res.ok || !out || !('answer' in out)) throw { code: out?.code === 'password' && password ? 'wrong_password' : out?.code || (res.status === 413 ? 'too_large' : 'failed') };
       return out.answer;
     },
 

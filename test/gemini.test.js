@@ -17,6 +17,10 @@ test('online, a password is compulsory and checked', async () => {
   assert.equal((await go({ APP_PASSWORD: 'x' })).body.code, 'password');
   assert.equal((await read({ body, env: { ...env, APP_PASSWORD: 'पास' }, password: encodeURIComponent('पास'), hosted: true, fetch: says('[]') })).status, 200);
 });
+test('stray spaces around the settings do not matter, a blank password still locks', async () => {
+  assert.equal((await read({ body, env: { GEMINI_API_KEY: ' k\n', APP_PASSWORD: 'x \n' }, password: 'x', hosted: true, fetch: says('[]') })).status, 200);
+  assert.equal((await read({ body, env: { ...env, APP_PASSWORD: '  ' }, password: '', hosted: true, fetch: never })).body.code, 'no_password');
+});
 test('failures become plain codes', async () => {
   const code = async (f, e = env) => (await read({ body, env: e, fetch: f })).body.code;
   assert.equal(await code(never, {}), 'no_key');
