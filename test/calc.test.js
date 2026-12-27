@@ -35,3 +35,37 @@ test('copied readings: unclear ones stay blank and need a tick', () => {
   const r = L.blank('cube'); assert.equal(L.applyReadings(r, { loads: [55.1, 'about 60', null], loadUnit: 't' }), 1);
   assert.deepEqual(r.loads, ['55.1', '', '']); assert.equal(r.fromPhoto && !r.checked, true);
 });
+const mix = more => Object.assign(L.mixRow('mss'), { A: '500', B: '4', C: '469.24', D: '8.53', E: '2.03' }, more);
+test('bitumen content by extraction matches the lab worksheet', () => {
+  const r = filled('bitumen', { rows: [mix()] }); assert.equal(L.compute(r).rows[0].bit, 4.84); assert.equal(L.check(r, today).ready, true);
+  const no = m => assert.equal(L.check(filled('bitumen', { rows: [mix(m)] }), today).ready, false, JSON.stringify(m));
+  no({ E: '' }); no({ D: '3' }); no({ C: '600' }); no({ total: '1000' }); no({ A: '', B: '', C: '', D: '', E: '' });
+});
+test('sieve lists: units, order, and no weight lost when the list changes', () => {
+  assert.deepEqual(L.sieveList('600 micron, 90mm 4.75').map(s => s.mm), [90, 4.75, 0.6]); assert.equal(L.sieveList('90, big'), null);
+  const r = filled('wbm', { total: '2000', ret: { 90: '0', 63: '26', 53: '1436', 45: '396', '22_4': '120' } });
+  assert.deepEqual(L.compute(r).pass, [100, 98.7, 26.9, 7.1, 1.1]); assert.equal(L.check(r, today).ready, true);
+  r.sieves = '90, 63, 53, 45'; assert.equal(L.check(r, today).ready, false);
+});
+test('soil: plasticity index, NP, and limits that cannot be right', () => {
+  const s = more => filled('soil', { rows: [Object.assign(L.soilRow(), more)] });
+  assert.equal(L.compute(s({ ll: '25', pl: '16' })).rows[0].pi, 9); assert.equal(L.compute(s({ ll: '25', pl: 'np' })).rows[0].pi, 'NP');
+  assert.equal(L.check(s({ ll: '25', pl: 'NP' }), today).ready, true); assert.equal(L.check(s({ ll: '15', pl: '16' }), today).ready, false); assert.equal(L.check(s({}), today).ready, false);
+});
+test('field density follows the sheet step by step', () => {
+  const r = filled('density', { rows: [{ loc: 'Km. 1/6', cutter: '899.2', wet: '2798.7', vol: '991', w: '9', mdd: '1.83' }] });
+  assert.deepEqual(L.compute(r).rows[0], { soil: 1899.5, bulk: 1.92, dry: 1.76, comp: 96.17 }); assert.equal(L.check(r, today).ready, true);
+  r.rows[0].wet = '800'; assert.equal(L.check(r, today).ready, false);
+});
+test('new tests: letter gives rows but no readings; readings land by row and sieve', () => {
+  const r = L.fromLetter({ type: 'bitumen', mixes: ['mss', 'Something else'], rows: [{ A: 500 }] });
+  assert.equal(r.rows[1].name, 'Something else'); assert.equal(r.rows[0].A, '');
+  assert.equal(L.applyReadings(r, { rows: [{ A: 500, B: 4, total: 1000, ret: { '13.2 mm': 0, 11.2: 90, 99: 5 } }, null] }), 5);
+  assert.deepEqual(r.rows[0].ret, { '13_2': '0', '11_2': '90' }); assert.equal(r.rows[1].A, '');
+  const d = L.fromLetter({ type: 'density', material: 'Earthen Shoulder', points: ['Km. 1/2', 'Km. 1/4'] }); assert.equal(d.rows.length, 2); assert.equal(d.rows[0].cutter, '');
+});
+test('doubtful words: kept while in the box, gone once changed, a note if they are nowhere', () => {
+  const r = L.fromLetter({ type: 'cube', subject: 'vide Agency Ram Verma', to: ['CMO', 'NP Palari', ''], cast: '1.2.2026', doubts: [{ field: 'subject', text: 'Verma', note: 'or Varma', page: 1 }, { field: 'to[1]', text: 'Palari' }, { field: 'cast', text: '1.2.2026' }, { field: 'reference', text: '99' }, { field: 'loads.0', text: '6' }] });
+  assert.deepEqual(L.openDoubts(r).map(d => d.field), ['subject', 'to.1', 'cast']); assert.equal(r.unsure.length, 2);
+  r.subject = 'vide Agency Ram Varma'; assert.equal(L.openDoubts(r).length, 2);
+});

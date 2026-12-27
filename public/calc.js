@@ -9,14 +9,37 @@
     m40: { name: 'Metal 40mm', from: 0, to: 4 },
     m20: { name: 'Metal 20mm', from: 1, to: 4 },
   };
-  const TYPES = { cube: 'Cube', core: 'Core', brick: 'Brick', sand: 'Sand & metal', wmm: 'WMM' };
+  const TYPES = { cube: 'Cube', core: 'Core', brick: 'Brick', sand: 'Sand & metal', wmm: 'WMM', bitumen: 'Bitumen mix', wbm: 'WBM / GSB', soil: 'Soil', density: 'Field density' };
+
+  // Names and sieves (mm) as they stand in the lab's old registers. Both can be changed on the page.
+  const MIXES = {
+    mss: ['M.S.S. Type-B', '13.2, 11.2, 5.6, 2.8'], seal: ['Seal Coat', ''], ogpc: ['OGPC', ''], pcc: ['PCC', ''],
+    bm: ['BM', '26.5, 19, 13.2, 4.75, 2.36, 0.3'], dbm: ['DBM', '37.5, 26.5, 19, 13.2, 4.75, 2.36, 0.3, 0.075'],
+    sdbc: ['S.D.B.C.', '19, 13.2, 9.5, 4.75, 2.36, 1.18, 0.6, 0.3, 0.15, 0.075'], bc: ['BC G-II', '19, 13.2, 9.5, 4.75, 2.36, 1.18, 0.6, 0.3, 0.15, 0.075'],
+    dlc: ['DLC', '26.5, 19, 9.5, 4.75, 2.36, 0.6, 0.3, 0.15, 0.075'],
+  };
+  const WBM = { 'WBM G-I': '125, 90, 63, 45, 22.4', 'WBM G-II': '90, 63, 53, 45, 22.4', 'WBM G-III': '63, 53, 45, 22.4, 11.2', 'GSB': '53, 26.5, 4.75' };
+  const mixRow = (kind = 'mss') => ({ kind, name: MIXES[kind][0], sieves: MIXES[kind][1], total: '', ret: {}, A: '', B: '', C: '', D: '', E: '', aivW: '', aivP: '' });
+  const soilRow = (name = 'Moorum') => ({ name, loc: '', admix: '', ll: '', pl: '', omc: '', mdd: '', cbr: '', sieves: '', total: '', ret: {} });
+  const point = (loc = '') => ({ loc, cutter: '', wet: '', vol: '', w: '', mdd: '' });
+
+  // "90, 63mm, 600 micron" -> [{mm: 90, key: '90'}, ...] largest first; null if any part is not a size.
+  // Weights are kept under the key, so changing the list never moves a weight to another sieve.
+  function sieveList(s) {
+    const list = String(s || '').split(/[,;]|\s+(?=\d)/).map(x => x.trim()).filter(Boolean).map(x => {
+      const m = /^(\d*\.?\d+)\s*(mm|micron|microns|μm|um)?\.?$/i.exec(x);
+      return m ? +(m[2] && !/^mm$/i.test(m[2]) ? m[1] / 1000 : +m[1]).toFixed(4) : NaN;
+    });
+    if (list.some(x => !(x > 0))) return null;
+    return [...new Set(list)].sort((a, b) => b - a).map(mm => ({ mm, key: String(mm).replace('.', '_') }));
+  }
 
   const blanks = n => Array(n).fill('');
   function blank(type) {
     const r = {
       id: Math.random().toString(36).slice(2, 10), type, title: TYPES[type] + ' report',
       memo: '', date: '', to: ['', '', ''], subject: '', reference: '', location: 'At Site',
-      unsure: [], fromPhoto: false, checked: false,
+      unsure: [], doubts: [], fromPhoto: false, checked: false,
     };
     if (type === 'cube') Object.assign(r, { grade: 'M-20', cast: '', test: '', curing: 'After 28 Days', marks: ['C1', 'C2', 'C3'], loads: blanks(3) });
     if (type === 'brick') Object.assign(r, { trade: 'No. Mark', area: '171', marks: ['A-1', 'A-2', 'A-3', 'A-4', 'A-5'], dry: blanks(5), wet: blanks(5), loads: blanks(5) });
@@ -27,6 +50,10 @@
       Object.assign(r, { aivW: '', aivP: '' });
     }
     if (type === 'wmm') Object.assign(r, { total: '', ret: blanks(8), aivW: '', aivP: '', flT: '', flP: '', elT: '', elR: '' });
+    if (type === 'wbm') Object.assign(r, { kind: 'WBM G-II', sieves: WBM['WBM G-II'], total: '', ret: {}, aivW: '', aivP: '', flT: '', flP: '', elT: '', elR: '' });
+    if (type === 'bitumen') r.rows = [mixRow()];
+    if (type === 'soil') r.rows = [soilRow()];
+    if (type === 'density') Object.assign(r, { material: 'G.S.B.', rows: [point()] });
     return r;
   }
 
@@ -58,7 +85,33 @@
   }
   const pct = (part, whole) => { const p = num(part), w = num(whole); return ok(p) && ok(w) && w > 0 ? r2(p / w * 100) : null; };
 
+  // {sieves, pass} for anything with its own sieve list; pass is null until every sieve is weighed
+  function grading(o) {
+    const list = sieveList(o.sieves) || [];
+    return { sieves: list, pass: list.length ? passing(o.total, list.map(s => o.ret[s.key])) : null };
+  }
+  // Binder content by extraction: % = (A - G) x 100 / A, where G = C + E + (D - B)
+  function binder(m) {
+    const [A, B, C, D, E] = ['A', 'B', 'C', 'D', 'E'].map(k => num(m[k]));
+    return [A, B, C, D, E].every(ok) && A > 0 ? r2((A - (C + E + (D - B))) / A * 100) : null;
+  }
+  const isNP = v => /^\s*n\.?\s*p\.?\s*$/i.test(v || ''); // non-plastic
+
   function compute(r) {
+    if (r.type === 'bitumen') return { rows: r.rows.map(m => ({ bit: binder(m), aiv: pct(m.aivP, m.aivW), ...grading(m) })) };
+    if (r.type === 'soil') return { rows: r.rows.map(s => {
+      const l = num(s.ll), p = num(s.pl);
+      return { pi: isNP(s.pl) ? 'NP' : ok(l) && ok(p) ? r2(l - p) : null, ...grading(s) };
+    }) };
+    if (r.type === 'density') return { rows: r.rows.map(p => {
+      // Rounded at each step, so the printed column can be checked by hand, as on the lab's sheet
+      const [c, wet, vol, w, mdd] = ['cutter', 'wet', 'vol', 'w', 'mdd'].map(k => num(p[k])), o = {};
+      if (ok(c) && ok(wet)) o.soil = r2(wet - c);
+      if (o.soil != null && ok(vol) && vol > 0) o.bulk = r2(o.soil / vol);
+      if (o.bulk != null && ok(w)) o.dry = r2(o.bulk / (1 + w / 100));
+      if (o.dry != null && ok(mdd) && mdd > 0) o.comp = r2(o.dry / mdd * 100);
+      return o;
+    }) };
     if (r.type === 'cube') {
       const each = r.loads.map(num).map(l => ok(l) ? r2(l * 1000 / 225) : null);
       return { each, avg: each.length && each.every(ok) ? r2(mean(each)) : null };
@@ -100,7 +153,7 @@
       return out;
     }
     const fl = pct(r.flP, r.flT), el = pct(r.elR, r.elT);
-    return { pass: passing(r.total, r.ret), aiv: pct(r.aivP, r.aivW), fl, el, fe: fl != null && el != null ? r2(fl + el) : null };
+    return { ...(r.type === 'wbm' ? grading(r) : { pass: passing(r.total, r.ret) }), aiv: pct(r.aivP, r.aivW), fl, el, fe: fl != null && el != null ? r2(fl + el) : null };
   }
 
   const NON_LATIN = /[^\x09\x0a\x0d\x20-\x7e\xa0-\xff\u2013\u2014\u2018\u2019\u201c\u201d\u2026]/;
@@ -123,6 +176,17 @@
       const t = num(total), sum = ret.map(num).filter(ok).reduce((a, b) => a + b, 0);
       if (t === 0) errors.push(`${label}total weight is zero`);
       if (ok(t) && sum > t + 1e-6) errors.push(`${label}sieve weights add up to ${r2(sum)} g, more than the total ${t} g`);
+    };
+
+    const weighed = o => num(o.total) !== null || Object.values(o.ret).some(v => num(v) !== null);
+    const ownSieves = (o, label) => {
+      const list = sieveList(o.sieves);
+      if (!list) return errors.push(`${label}the sieve list should be sizes in mm with commas, such as 13.2, 11.2, 5.6`);
+      if (!list.length) return missing.push(`${label}sieve sizes`);
+      sieves(o.total, list.map(s => o.ret[s.key]), list.map(s => s.mm + ' mm'), label);
+      // Never drop a weight without saying so
+      const lost = Object.keys(o.ret).filter(k => num(o.ret[k]) !== null && !list.some(s => s.key === k));
+      if (lost.length) errors.push(`${label}a weight was entered for ${lost.map(k => k.replace('_', '.') + ' mm').join(', ')}, which is no longer in the sieve list`);
     };
 
     if (r.type === 'cube' || r.type === 'core') {
@@ -170,17 +234,63 @@
       }
       if (r.samples.m20.on) pair(r.aivP, r.aivW, 'Impact value: weight passing 2.36mm', 'Impact value: sample weight');
     }
-    if (r.type === 'wmm') {
-      sieves(r.total, r.ret, WMM_SIEVES, '');
+    if (r.type === 'wmm' || r.type === 'wbm') {
+      if (r.type === 'wmm') sieves(r.total, r.ret, WMM_SIEVES, ''); else ownSieves(r, '');
       pair(r.aivP, r.aivW, 'Impact value: weight passing 2.36mm', 'Impact value: sample weight');
       pair(r.flP, r.flT, 'Flakiness: weight passing gauge', 'Flakiness: total weight');
       pair(r.elR, r.elT, 'Elongation: weight retained', 'Elongation: total weight');
       if ((pct(r.flP, r.flT) === null) !== (pct(r.elR, r.elT) === null)) warn.push('Flakiness and elongation are printed as one sum, so both are needed. It prints "-" until then');
     }
 
+    if (r.type === 'bitumen') {
+      if (!r.rows.length) missing.push('a mix');
+      r.rows.forEach((m, i) => {
+        const l = `${m.name.trim() || 'Mix ' + (i + 1)}: `, parts = ['A', 'B', 'C', 'D', 'E'], got = parts.filter(k => num(m[k]) !== null).length;
+        if (!m.name.trim()) missing.push(`name of mix ${i + 1}`);
+        if (got) {
+          parts.forEach(k => need(m[k], `${l}weight ${k}`));
+          if (ok(num(m.B)) && ok(num(m.D)) && num(m.D) < num(m.B)) errors.push(`${l}the filter paper weighs less after extraction (D) than before (B)`);
+          const b = binder(m);
+          if (num(m.A) === 0) errors.push(`${l}weight A is zero`);
+          if (b !== null && b < 0) errors.push(`${l}the weights after extraction add up to more than the mix taken (A)`);
+          if (b > 12) warn.push(`${l}bitumen content ${b} % is unusually high. Check the weights against the worksheet`);
+        }
+        if (weighed(m)) ownSieves(m, l); else if (!got) missing.push(`${l}extraction or sieve weights`);
+        pair(m.aivP, m.aivW, `${l}impact value weight passing 2.36mm`, `${l}impact value sample weight`);
+      });
+    }
+    if (r.type === 'soil') {
+      if (!r.rows.length) missing.push('a sample');
+      r.rows.forEach((s, i) => {
+        const l = `${s.name.trim() || 'Sample'}${r.rows.length > 1 ? ' ' + (i + 1) : ''}: `, names = { ll: 'liquid limit', pl: 'plastic limit', omc: 'optimum moisture', mdd: 'maximum dry density', cbr: 'CBR' };
+        if (!s.name.trim()) missing.push(`type of sample ${i + 1}`);
+        const got = Object.keys(names).filter(k => num(s[k]) !== null);
+        for (const k of got) if (Number.isNaN(num(s[k])) && !(/^[lp]l$/.test(k) && isNP(s[k]))) errors.push(`${l}${names[k]} is not a number`);
+        if (ok(num(s.ll)) && ok(num(s.pl)) && num(s.pl) > num(s.ll)) errors.push(`${l}plastic limit is more than liquid limit`);
+        if (ok(num(s.mdd)) && (num(s.mdd) < 1.2 || num(s.mdd) > 2.6)) warn.push(`${l}maximum dry density is unusual for soil. It should be in g/cc`);
+        if (weighed(s)) ownSieves(s, l); else if (!got.length) missing.push(`${l}at least one result`);
+      });
+    }
+    if (r.type === 'density') {
+      if (!r.rows.length) missing.push('a point');
+      const v = compute(r).rows;
+      r.rows.forEach((p, i) => {
+        const l = `Point ${i + 1}: `;
+        if (!p.loc.trim()) missing.push(`${l}location`);
+        for (const [k, t] of [['cutter', 'empty cutter'], ['wet', 'cutter + wet soil'], ['vol', 'cutter volume'], ['w', 'moisture content'], ['mdd', 'lab density']]) need(p[k], l + t);
+        if (v[i].soil <= 0) errors.push(`${l}cutter with soil must weigh more than the empty cutter`);
+        if (num(p.vol) === 0) errors.push(`${l}cutter volume is zero`);
+        if (num(p.mdd) === 0) errors.push(`${l}lab density is zero`);
+        if (v[i].comp > 105) warn.push(`${l}compaction ${v[i].comp} % is above 105 %. Check the weights and lab density`);
+        if (ok(num(p.w)) && num(p.w) > 0 && num(p.w) < 1) warn.push(`${l}moisture ${p.w} % is very low. Enter 9 for 9 %, not 0.09`);
+      });
+    }
+
+    const open = openDoubts(r).length;
+    if (open) warn.push(`${open} doubtful word${open > 1 ? 's' : ''} marked in the report details`);
     const texts = r.type === 'core' ? [['name of ULB and work', r.ulb]] : [['address', r.to.join('')], ['subject', r.subject], ['reference', r.reference]];
     for (const [l, v] of texts) if (!v.trim()) missing.push(l);
-    const all = JSON.stringify(r.type === 'core' ? [r.ulb, r.work, r.grade, r.curing, r.memo] : [r.to, r.subject, r.reference, r.location, r.memo, r.trade || '', r.marks || '', r.grade || '', r.curing || '']);
+    const all = JSON.stringify(r.type === 'core' ? [r.ulb, r.work, r.grade, r.curing, r.memo] : [r.to, r.subject, r.reference, r.location, r.memo, r.trade || '', r.marks || '', r.grade || '', r.curing || '', r.kind || '', r.material || '', (r.rows || []).map(x => [x.name, x.loc, x.admix])]);
     if (NON_LATIN.test(all)) errors.push('Hindi letters cannot be printed in this format. Write that part in English letters');
     if (r.date.trim() && !parseDate(r.date)) errors.push('Report date should be dd/mm/yyyy');
     if (!r.memo.trim()) warn.push('Memo No. is blank');
@@ -190,6 +300,10 @@
     if (r.fromPhoto && !r.checked) missing.push('your tick that the readings match the register');
     return { missing, errors, warn, held, ready: !missing.length && !errors.length && !held };
   }
+
+  // Words Gemini found hard to read. A doubt is over once it is ticked off or the words are no longer in the box.
+  const at = (o, path) => path.split('.').reduce((a, k) => a == null ? a : a[k], o);
+  const openDoubts = r => (r.doubts || []).filter(d => String(at(r, d.field) ?? '').includes(d.text));
 
   // Shape whatever Gemini returned into a full report. Unknown keys are dropped, everything becomes text.
   const text = v => v == null || typeof v === 'object' ? '' : String(v).trim();
@@ -208,7 +322,23 @@
     if (count > 0 && r.loads) size(count, type === 'brick' ? 10 : 6);
     if (Array.isArray(raw.marks) && r.marks) r.marks = r.marks.map((m, i) => text(raw.marks[i]) || m);
     if (type === 'sand' && Array.isArray(raw.samples) && raw.samples.length) for (const k in SAMPLES) r.samples[k].on = raw.samples.includes(k);
-    for (const k of ['cast']) { const d = parseDate(r[k]); if (d) r[k] = fmtDate(d); }
+    const each = (a, max) => (Array.isArray(a) ? a : []).filter(x => x != null).slice(0, max);
+    if (type === 'bitumen' && each(raw.mixes, 6).length) r.rows = each(raw.mixes, 6).map(m => {
+      const kind = text(m).toLowerCase(); return Object.hasOwn(MIXES, kind) ? mixRow(kind) : { ...mixRow('seal'), name: text(m) };
+    });
+    if (type === 'wbm' && Object.hasOwn(WBM, text(raw.kind))) { r.kind = text(raw.kind); r.sieves = WBM[r.kind]; }
+    if (type === 'soil' && each(raw.rows, 10).length) r.rows = each(raw.rows, 10).map(s => ({ ...soilRow(text(s.name) || 'Moorum'), loc: text(s.loc), admix: text(s.admix) }));
+    if (type === 'density') {
+      if (text(raw.material)) r.material = text(raw.material);
+      if (each(raw.points, 5).length) r.rows = each(raw.points, 5).map(p => point(text(p)));
+    }
+    for (const d of each(raw.doubts, 12)) {
+      const field = text(d.field).replace(/\[(\d)\]/, '.$1'), t = text(d.text), note = text(d.note), page = parseInt(d.page, 10) || 0;
+      if (!t) continue;
+      if (/^(to\.[0-2]|subject|reference|location|grade|cast|curing|trade|area|ulb|work)$/.test(field) && typeof at(r, field) === 'string' && at(r, field).includes(t)) r.doubts.push({ field, text: t, note, page });
+      else r.unsure.push(`"${t}"${note ? ': ' + note : ''}`);
+    }
+    for (const k of ['cast']) { const d = parseDate(r[k]); if (d) { const f = fmtDate(d); r.doubts.forEach(x => { if (x.field === k) x.text = f; }); r[k] = f; } }
     return r;
   }
 
@@ -232,6 +362,19 @@
       for (const f of ['fe', 'wa', 'silt']) put(r.samples[k], f, s[f]);
       if (n > before) r.samples[k].on = true;
     }
+    const own = (o, ret) => { // weights under sieve names such as "13.2" or "600 micron"
+      const list = sieveList(o.sieves) || [];
+      for (const k of Object.keys(ret && typeof ret === 'object' ? ret : {})) { const s = sieveList(k)?.[0]; if (s && list.some(x => x.key === s.key)) put(o.ret, s.key, ret[k]); }
+    };
+    if (r.type === 'wbm') own(r, raw.ret);
+    if (r.rows && Array.isArray(raw.rows)) raw.rows.slice(0, r.rows.length).forEach((x, i) => {
+      if (!x || typeof x !== 'object') return;
+      const o = r.rows[i];
+      for (const k of ['A', 'B', 'C', 'D', 'E', 'aivW', 'aivP', 'total', 'll', 'pl', 'omc', 'mdd', 'cbr', 'cutter', 'wet', 'vol', 'w']) if (k in o) {
+        if (/^[lp]l$/.test(k) && isNP(text(x[k]))) { o[k] = 'NP'; n++; } else put(o, k, x[k]);
+      }
+      if (o.ret) own(o, x.ret);
+    });
     if (n) {
       r.fromPhoto = true; r.checked = false;
       if (r.loads && scale !== 1) r.unsure.push(`Loads on the sheet were in ${unit}; converted to ${r.type === 'core' ? 'N' : 'tonnes'}`);
@@ -241,5 +384,5 @@
     return n;
   }
 
-  root.Lab = { SAND_SIEVES, WMM_SIEVES, SAMPLES, TYPES, blank, num, ok, r2, parseDate, fmtDate, days, compute, check, fromLetter, applyReadings, NON_LATIN };
+  root.Lab = { SAND_SIEVES, WMM_SIEVES, SAMPLES, TYPES, MIXES, WBM, mixRow, soilRow, point, sieveList, openDoubts, blank, num, ok, r2, parseDate, fmtDate, days, compute, check, fromLetter, applyReadings, NON_LATIN };
 })(typeof window === 'undefined' ? globalThis : window);

@@ -6,7 +6,7 @@
   function build(jsPDF, reports) {
     let doc;
     for (const r of reports) {
-      const o = r.type === 'cube' || r.type === 'brick' ? 'portrait' : 'landscape';
+      const o = ['cube', 'brick', 'density'].includes(r.type) ? 'portrait' : 'landscape';
       if (!doc) doc = new jsPDF({ unit: 'pt', format: 'a4', orientation: o, compress: true });
       else doc.addPage('a4', o);
       doc.setLineWidth(0.8);
@@ -50,9 +50,10 @@
       line('DIVISIONAL RESEARCH LABORATORY', W / 2, y, size, true, 'center');
       line('P.W.D. BALODA BAZAR (C.G.)', W / 2, y + size * gap, size, true, 'center');
     }
-    function heading(y, size) {
-      font(size, true); const w = doc.getTextWidth('TEST RESULT');
-      doc.text('TEST RESULT', W / 2, y, { align: 'center' }); doc.line(W / 2 - w / 2, y + 2, W / 2 + w / 2, y + 2);
+    function heading(y, size, t = 'TEST RESULT') {
+      t = clean(t); font(size, true); while (doc.getTextWidth(t) > W - 60 && size > 7) font(size -= 0.5, true);
+      const w = doc.getTextWidth(t);
+      doc.text(t, W / 2, y, { align: 'center' }); doc.line(W / 2 - w / 2, y + 2, W / 2 + w / 2, y + 2);
     }
     const signs = (lines, cx, y, size) => lines.forEach((t, i) => line(t, cx, y + i * size * 1.2, size, false, 'center'));
     return { doc, W, H, box, line, para, cols, title, heading, signs };
@@ -61,14 +62,26 @@
   const RA = ['Research Assistant', 'Divisional Research Laboratory', 'P.W.D. Baloda Bazar (C.G.)'];
   const OIC = ['Officer-in-Charge', '( SDO)', 'Divisional Research Laboratory', 'P.W.D. Baloda Bazar (C.G.)'];
 
-  function portraitHead(k, r, dated) {
+  // One set of sieve columns for rows that may each have their own sieves; "-" where a row was not tested.
+  function merged(r, v, none) {
+    const used = v.rows.filter((_, i) => tested(r.rows[i])), from = used.length ? used : v.rows;
+    const all = [...new Map(from.flatMap(x => x.sieves).map(s => [s.key, s.mm]))].sort((a, b) => b[1] - a[1]);
+    if (!all.length) return { heads: none, cells: r.rows.map(() => none.map(() => '-')) };
+    return {
+      heads: all.map(s => s[1] + ' mm'),
+      cells: r.rows.map((m, i) => all.map(([key]) => { const at = v.rows[i].sieves.findIndex(s => s.key === key); return at < 0 || !tested(m) ? '-' : f2(v.rows[i].pass?.[at]); })),
+    };
+  }
+  const tested = o => L.num(o.total) !== null || Object.values(o.ret).some(x => L.num(x) !== null);
+
+  function portraitHead(k, r, dated, title = 'TEST RESULT') {
     k.title(56, 18);
     k.line('Memo No. :-  ' + r.memo, 38, 104); k.line(dated + r.date, dated === 'Date- ' ? 444 : 372, 104);
     k.line(r.type === 'cube' ? 'To' : 'To,', 38, 119);
     r.to.forEach((t, i) => k.line(t, 60, 137 + i * 17, 14, true));
     let y = k.para('Subject :-', r.subject, 38, 202, 520, 12);
     y = k.para('Reference :-', r.reference, 38, y + 14, 520, 12);
-    k.heading(y + 24, 14);
+    k.heading(y + 24, 14, title);
     return y + 32;
   }
 
@@ -121,6 +134,44 @@
       const p = v.pass || Array(8).fill(null);
       gradingPage(k, r, L.WMM_SIEVES, [['W.M.M.', opt(v.aiv, r.aivW, r.aivP), opt(v.fe, r.flT, r.flP, r.elT, r.elR) || '-', '-', '-', '-', '-', ...p.map(f2)]]);
     },
+    wbm(k, r, v) {
+      const opt = (val, ...src) => src.every(s => L.num(s) === null) ? '-' : f2(val);
+      gradingPage(k, r, v.sieves.map(s => s.mm + ' mm'), [[r.kind, opt(v.aiv, r.aivW, r.aivP), opt(v.fe, r.flT, r.flP, r.elT, r.elR) || '-', '-', '-', '-', '-', ...v.sieves.map((_, i) => f2(v.pass?.[i]))]]);
+    },
+    bitumen(k, r, v) {
+      const { heads, cells } = merged(r, v, ['13.2 mm', '11.2 mm', '5.6 mm', '2.8 mm']);
+      gradingPage(k, r, heads, r.rows.map((m, i) => {
+        const none = ['A', 'B', 'C', 'D', 'E'].every(x => L.num(m[x]) === null);
+        return [m.name, L.num(m.aivW) === null && L.num(m.aivP) === null ? '-' : f2(v.rows[i].aiv), '-', '-', '-', none ? '-' : f2(v.rows[i].bit), '-', ...cells[i]];
+      }));
+    },
+    soil(k, r, v) {
+      const { heads, cells } = merged(r, v, ['-', '-', '-', '-']);
+      const t = x => { const n = L.num(x); return n === null ? '-' : L.ok(n) ? f2(n) : String(x).trim().toUpperCase(); };
+      const rows = r.rows.map((s, i) => [s.name, s.admix.trim() || '-', t(s.ll), t(s.pl), v.rows[i].pi == null ? '-' : v.rows[i].pi === 'NP' ? 'NP' : f2(v.rows[i].pi), t(s.omc), t(s.mdd), t(s.cbr), ...cells[i]]);
+      gradingPage(k, r, heads, rows, {
+        rel: [3.4, 13, 8.6, 8, 6.6, 6.6, 7.4, 8.6, 8.6, 7], grade: 28 + Math.max(0, heads.length - 4) * 3,
+        heads: ['S.\nNo.', 'Location from which the sample is collected', 'Type of\nSample', 'Admix\n% age by\nweight', 'Liquid\nlimit\n%', 'Plastic\nlimit\n%', 'Plasticity\nIndex\n%', 'Optimum\nMoisture\ncontent\n%', 'Maximum\nDry density\ngms/cc', 'C.B.R.\n(Soaked)\n%'],
+        places: r.rows.map((s, i) => s.loc.trim() || (i ? null : r.location)),
+      });
+    },
+    density(k, r, v) {
+      let y = portraitHead(k, r, 'Baloda Bazar, Dated :-  ', `TEST RESULT OF FIELD DENSITY FOR ${r.material.toUpperCase()}`);
+      const n = r.rows.length, c = k.cols([6, 38, ...Array(n).fill(56 / Math.max(n, 1))], 37, 521);
+      ['S.\nNo.', 'Observation', ...r.rows.map(p => p.loc)].forEach((t, i) => k.box(t, c[i].x, y, c[i].w, 40, { size: 11.5, pad: 2 })); y += 40;
+      c.forEach((o, i) => k.box(i + 1, o.x, y, o.w, 16, { size: 11 })); y += 16;
+      const typed = x => String(x ?? '').trim();
+      [['Wt. of empty cutter (gm)', p => typed(p.cutter)], ['Wt. of cutter + wet soil (gm)', p => typed(p.wet)], ['Wt. of only wet soil (gm)', (p, o) => f2(o.soil)], ['Volume of cutter (cc)', p => typed(p.vol)],
+        ['Bulk density (gm/cc)', (p, o) => f2(o.bulk)], ['Moisture content (%)', p => typed(p.w)], ['Dry density (gm/cc)', (p, o) => f2(o.dry)], ['Lab density (gm/cc)', p => typed(p.mdd)], ['% of compaction', (p, o) => f2(o.comp)]]
+        .forEach(([label, val], i) => {
+          k.box(i + 1, c[0].x, y, c[0].w, 26); k.box(label, c[1].x, y, c[1].w, 26, { align: 'left', pad: 6 });
+          r.rows.forEach((p, j) => k.box(val(p, v.rows[j]), c[j + 2].x, y, c[j + 2].w, 26, { bold: i === 8 })); y += 26;
+        });
+      y = Math.max(y + 34, 640);
+      k.box('Test Conducted by me as per sample given by contractor', 65, y - 14, 200, 30, { border: false });
+      k.box('Test Conducted in presence of me', 360, y - 14, 190, 30, { border: false });
+      k.signs(RA, 160, 728, 12); k.signs(OIC, 455, 728, 12);
+    },
     core(k, r, v) {
       const x = 26, w = k.W - 52;
       k.title(44, 18); k.line('Test Report for Compressive Strength of Cylindrical Core', k.W / 2, 84, 14, true, 'center');
@@ -147,7 +198,12 @@
     },
   };
 
-  function gradingPage(k, r, sieves, rows) {
+  const AGGREGATE = {
+    rel: [3.4, 11.5, 7.2, 8, 9, 8.8, 7.6, 7.4, 6.6], grade: 63,
+    heads: ['S.\nNo.', 'Location from which the sample is collected', 'Type of\nSample', 'Aggregate\nImpact\nvalue\n%', 'Flakiness &\nElongation\nIndices\ncombined\n%', 'Water\nAbsorption\nvalue\n%', 'Fineness\nModulus', 'Bitumen\ncontent', 'Silt\ncontent'],
+  };
+  // set.places: a location for each row, null to join the row to the one above. Without it one location covers all rows.
+  function gradingPage(k, r, sieves, rows, set = AGGREGATE) {
     const x = 26, w = k.W - 52, n = sieves.length;
     k.title(44, 19);
     k.line('Memo No. :-  ' + r.memo, 34, 88, 13); k.line('Baloda Bazar, Dated :-  ' + r.date, k.W - 240, 88, 13);
@@ -155,14 +211,19 @@
     let y = k.para('Subject :-', r.subject, 34, 176, w - 16, 13);
     y = k.para('Reference :-', r.reference, 34, y + 7, w - 16, 13);
     k.heading(y + 12, 15); y += 19;
-    const c = k.cols([3.4, 11.5, 7.2, 8, 9, 8.8, 7.6, 7.4, 6.6, ...Array(n).fill(63 / n)], x, w);
-    ['S.\nNo.', 'Location from which the sample is collected', 'Type of\nSample', 'Aggregate\nImpact\nvalue\n%', 'Flakiness &\nElongation\nIndices\ncombined\n%', 'Water\nAbsorption\nvalue\n%', 'Fineness\nModulus', 'Bitumen\ncontent', 'Silt\ncontent'].forEach((t, i) => k.box(t, c[i].x, y, c[i].w, 68, { size: 11, pad: 1.5 }));
-    k.box('Grading (Sieve analysis)\n% age by weight Passing the Sieves', c[9].x, y, x + w - c[9].x, 36, { size: 12 });
-    sieves.forEach((s, i) => k.box(s, c[9 + i].x, y + 36, c[9 + i].w, 32, { size: 11.5, pad: 1.5 })); y += 68;
+    const c = k.cols([...set.rel, ...Array(n).fill(set.grade / n)], x, w), f = set.rel.length;
+    set.heads.forEach((t, i) => k.box(t, c[i].x, y, c[i].w, 68, { size: 11, pad: 1.5 }));
+    k.box('Grading (Sieve analysis)\n% age by weight Passing the Sieves', c[f].x, y, x + w - c[f].x, 36, { size: 12 });
+    sieves.forEach((s, i) => k.box(s, c[f + i].x, y + 36, c[f + i].w, 32, { size: 11.5, pad: 1.5 })); y += 68;
     c.forEach((o, i) => k.box(i + 1, o.x, y, o.w, 18, { size: 11.5 })); y += 18;
-    const h = rows.length > 1 ? 36 : 62;
-    if (rows.length) k.box(r.location, c[1].x, y, c[1].w, h * rows.length, { size: 12 });
-    rows.forEach((row, i) => { k.box(i + 1, c[0].x, y + i * h, c[0].w, h); row.forEach((t, j) => k.box(t, c[j + 2].x, y + i * h, c[j + 2].w, h, { size: 12, pad: 1.5 })); });
+    const h = rows.length > 1 ? Math.min(36, (478 - y) / rows.length) : 62;
+    const places = set.places || rows.map((_, i) => i ? null : r.location), starts = places.map((p, i) => p === null ? -1 : i).filter(i => i >= 0);
+    starts.forEach((i, m) => {
+      const span = h * ((starts[m + 1] ?? rows.length) - i);
+      k.box(places[i], c[1].x, y + i * h, c[1].w, span, { size: 12 });
+      if (set.places) k.box(m + 1, c[0].x, y + i * h, c[0].w, span);
+    });
+    rows.forEach((row, i) => { if (!set.places) k.box(i + 1, c[0].x, y + i * h, c[0].w, h); row.forEach((t, j) => k.box(t, c[j + 2].x, y + i * h, c[j + 2].w, h, { size: n > 11 && j + 2 >= f ? 9 : 12, pad: 1.5 })); });
     y += h * rows.length + 18;
     k.line('Test Conducted by me as per sample supplied', 34, y, 13); k.line('Test Conducted in presence of me', k.W - 228, y, 13);
     k.signs(RA, 130, 526, 13); k.signs(OIC, k.W - 135, 526, 13);

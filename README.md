@@ -1,7 +1,7 @@
 # Lab report generator
 
 Upload a client's sample letter, enter the test readings, download the test report as a PDF.
-Covers cube, core, brick, sand and metal, and WMM reports in the Divisional Research Laboratory, P.W.D. Baloda Bazar layouts.
+Covers cube, core, brick, sand and metal, WMM, WBM and GSB, bituminous mix, soil and field density reports in the Divisional Research Laboratory, P.W.D. Baloda Bazar layouts.
 
 ## Add your Gemini API key
 
@@ -9,15 +9,18 @@ Get a key from [Google AI Studio](https://aistudio.google.com/apikey). **Never p
 
 ### On your own computer
 
-1. Install [Node.js](https://nodejs.org) 20.12 or newer.
+1. Install [Node.js](https://nodejs.org) 22 or newer.
 2. Copy `.env.example` to `.env` and put the key after `GEMINI_API_KEY=`.
-3. Run `npm start` and open http://localhost:3000. There is nothing to install.
+3. Run `npm install` once, then `npm start`, and open http://localhost:3000. Jobs are then kept in that browser.
 
 ### Online, on Vercel
 
 1. Import this repository in Vercel.
-2. In Settings, Environment Variables, add `GEMINI_API_KEY`.
-3. Deploy again. Anyone with the site address can use your key, so only share it with people you trust.
+2. In Settings, Environment Variables, add `GEMINI_API_KEY` and `APP_PASSWORD`. Make the password long, because it is all that protects your clients' details and your key.
+3. In Storage, create a Blob store with **private** access and connect it to the project.
+4. Deploy again.
+
+A device stays logged in for 90 days. Changing `APP_PASSWORD` and deploying again logs every device out. Without a password the app stays open to anyone with the address and saves jobs in the browser only.
 
 GitHub Pages will not work, because it cannot keep the key secret.
 
@@ -34,12 +37,15 @@ All strengths, averages, sieve percentages and the PDF are worked out by fixed f
 - A page cannot be downloaded with missing readings or a testing date in the future.
 - The core report uses the lab's own correction factor, 0.1n + 0.78. IS 516 gives 0.11n + 0.78.
 
-Jobs are kept in the browser on that computer only. Uploaded pages are not stored.
+Online, jobs are saved in the private Blob store, one file per year, about 20 seconds after the last change. The free Vercel plan includes about 2,000 writes a month and switches storage off for 30 days beyond that. If two devices change the same job, both copies are kept. Uploaded pages are not stored.
+
+Names offered from past jobs come only from finished pages, and are never put in without a click.
 
 ## Files
 
 - `public/calc.js` arithmetic and checks, `public/report-pdf.js` page layouts, `public/prompts.js` what Gemini is asked, `public/app.js` the screen
-- `lib/gemini.js` the call to Gemini, used by `server.js` (own computer) and `api/read.js` (Vercel)
+- `public/records.js` search, register and saved names, `public/platform.js` login and saving
+- `lib/` the server side: `gemini.js`, `auth.js`, `jobs.js`. `api/` holds the three addresses the page calls; Vercel runs them online and `server.js` on your own computer
 - `public/vendor` unmodified copies of jsPDF 4.2.1 (MIT), pdf.js 3.11.174 (Apache 2.0) and SheetJS 0.18.5 (Apache 2.0), without their source map links
 
 Run the tests with `npm test`.

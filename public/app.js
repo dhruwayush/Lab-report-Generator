@@ -1,10 +1,10 @@
 {
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const { SAMPLES, SAND_SIEVES, WMM_SIEVES, TYPES } = Lab;
+const { SAMPLES, SAND_SIEVES, WMM_SIEVES, TYPES, MIXES, WBM } = Lab;
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
 
-const newJob = () => ({ id: 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), created: Date.now(), reports: [] });
+const newJob = () => ({ id: Platform.jobs.newId(), created: Date.now(), reports: [] });
 let job = newJob(), sel = 0, letterPages = [], busy = null;
 const cur = () => job.reports[sel];
 
@@ -14,6 +14,7 @@ function say(text, bad = false, stop = false) {
   $('status-text').textContent = text; $('b-stop').hidden = !stop;
 }
 const WHY = {
+  login: 'This device was logged out. Log in above, then choose the file again.',
   no_key: 'The Gemini API key is not set on the server. Add GEMINI_API_KEY (see the README).',
   bad_key: 'Google did not accept the Gemini API key. Check GEMINI_API_KEY on the server.',
   bad_model: 'Google does not know the Gemini model that is set. Check GEMINI_MODEL on the server.',
@@ -95,6 +96,7 @@ async function ask(files, doing, work) {
   } catch (e) {
     if (e?.code === 'cancelled') say('Stopped.');
     else {
+      if (e?.code === 'login') askLogin('This device was logged out. Your work here is kept. Log in to go on.');
       if (!e?.say && !e?.code) console.error(e); say(e?.say || WHY[e?.code] || 'Something went wrong while reading. Try again, or fill the details in by hand.', true);
     }
   } finally { busy = null; lock(false); }
@@ -109,16 +111,26 @@ const readLetter = files => {
     done: list => {
       const made = list.map(Lab.fromLetter).filter(Boolean);
       if (!made.length) throw { say: 'No cube, core, brick, sand, metal or WMM sample was found in that file. Add a page by hand below if it should be there.' };
-      sel = target.reports.length; target.reports.push(...made);
+      sel = target.reports.length; target.reports.push(...made); toggleJobs(false);
       changed(); render();
       say(`${made.length} report page${made.length > 1 ? 's' : ''} made from the letter. Check the details against it, then fill the yellow cells.`);
     },
   });
 };
+// What Gemini needs to know to put readings in the right row
+const sieveText = o => (Lab.sieveList(o.sieves) || []).map(s => s.mm).join(', ');
+function details(r) {
+  if (r.marks) return 'marks ' + r.marks.join(', ');
+  if (r.type === 'bitumen') return 'mixes in order: ' + r.rows.map(m => `${m.name.replace(/\s+/g, ' ')}${m.sieves ? ` (sieves ${sieveText(m)})` : ''}`).join('; ');
+  if (r.type === 'soil') return 'samples in order: ' + r.rows.map(s => [s.name, s.loc, s.admix, s.sieves && `sieves ${sieveText(s)}`].filter(Boolean).join(', ')).join('; ');
+  if (r.type === 'density') return 'points in order: ' + r.rows.map(p => p.loc || '?').join('; ');
+  if (r.type === 'wbm') return `${r.kind}, sieves ${sieveText(r)}`;
+  return r.loads ? r.loads.length + ' specimens' : '';
+}
 const readReadings = files => {
   if (!job.reports.length) return say('Upload the letter first, or add a page, so the readings have a report to go into.', true);
   const list = job.reports.slice();
-  const brief = list.map((r, i) => `${i + 1}. ${r.type}: ${r.title}. ${r.type === 'core' ? r.ulb : r.subject} | ${r.location} | ${r.marks ? 'marks ' + r.marks.join(', ') : r.loads ? r.loads.length + ' specimens' : ''}${r.cast ? ' | cast ' + r.cast : ''}`).join('\n');
+  const brief = list.map((r, i) => `${i + 1}. ${r.type}: ${r.title}. ${r.type === 'core' ? r.ulb : r.subject} | ${r.location} | ${details(r)}${r.cast ? ' | cast ' + r.cast : ''}`).join('\n');
   return ask(files, 'Copying the readings…', {
     shown: async pages => { for (const p of pages) letterPages.push(URL.createObjectURL(await toBlob(p))); drawLetter(); },
     prompt: (today, order, text) => Prompts.readings(today, order, brief, text),
@@ -139,8 +151,8 @@ const readReadings = files => {
 const get = (o, path) => path.split('.').reduce((a, k) => a[k], o);
 const set = (o, path, v) => { const p = path.split('.'), last = p.pop(); p.reduce((a, k) => a[k], o)[last] = v; };
 function input(path, reading, label) {
-  const e = el('input', { id: 'i-' + path.replaceAll('.', '-'), value: get(cur(), path), className: reading ? 'r' : '' });
-  if (reading && !/^(memo|date|test)$/.test(path)) e.inputMode = 'decimal';
+  const e = el('input', { id: 'i-' + path.replaceAll('.', '-'), value: get(cur(), path) ?? '', className: reading ? 'r' : '' });
+  if (reading && !/^(memo|date|test)$|\.pl$/.test(path)) e.inputMode = 'decimal';
   if (label) e.setAttribute('aria-label', label);
   e.dataset.p = path; return e;
 }
@@ -183,6 +195,33 @@ function readingsPart(r) {
     grid(2, field('Flakiness: total weight (g)', 'flT', true), field('Weight passing gauge (g)', 'flP', true), field('Elongation: total weight (g)', 'elT', true), field('Weight retained on gauge (g)', 'elR', true)),
     result('fe', 'Combined'),
   ];
+  if (r.type === 'wbm') {
+    const kind = el('select', { id: 'kind' }, ...Object.keys(WBM).map(k => el('option', { textContent: k, selected: k === r.kind })));
+    kind.onchange = () => { if (r.sieves === WBM[r.kind]) r.sieves = WBM[kind.value]; r.kind = kind.value; r.checked = false; changed(); drawForm(); };
+    return [el('label', { className: 'f' }, 'Material', kind), ...sievePart('', r, 'pass'), ...aivPart(),
+      el('h3', { textContent: 'Flakiness and elongation, if tested' }),
+      grid(2, field('Flakiness: total weight (g)', 'flT', true), field('Weight passing gauge (g)', 'flP', true), field('Elongation: total weight (g)', 'elT', true), field('Weight retained on gauge (g)', 'elR', true)), result('fe', 'Combined')];
+  }
+  if (r.type === 'bitumen') return rowsPart('mix', 6, () => Lab.mixRow('seal'), (m, i, at) => {
+    const kind = el('select', { id: `mix-${i}` }, ...Object.entries(MIXES).map(([k, v]) => el('option', { value: k, textContent: v[0], selected: k === m.kind })));
+    kind.onchange = () => { const was = MIXES[m.kind], now = MIXES[kind.value]; if (m.sieves === was[1]) m.sieves = now[1]; m.name = now[0]; m.kind = kind.value; r.checked = false; changed(); drawForm(); };
+    return [grid(2, el('label', { className: 'f' }, 'Mix', kind), field('Name to print', at + 'name')),
+      el('h3', { textContent: 'Bitumen content by extraction' }), el('p', { className: 'hint', textContent: 'Weights in grams. Bitumen % = (A − G) × 100 ÷ A, where G = C + E + (D − B).' }),
+      grid(2, field('A: mix before extraction', at + 'A', true), field('B: filter paper before', at + 'B', true), field('C: mix after extraction', at + 'C', true), field('D: filter paper after', at + 'D', true), field('E: filler settled from extract', at + 'E', true)),
+      result(`x.rows.${i}.bit`, 'Bitumen content', ' %'),
+      el('h3', { textContent: 'Grading, if tested' }), ...sievePart(at, m, `rows.${i}.pass`),
+      el('h3', { textContent: 'Impact value, if tested' }), grid(2, field('Sample weight (g)', at + 'aivW', true), field('Weight passing 2.36mm (g)', at + 'aivP', true)), result(`x.rows.${i}.aiv`, 'Impact value', ' %')];
+  });
+  if (r.type === 'soil') return rowsPart('sample', 10, () => { const last = r.rows.at(-1); return Lab.soilRow(last?.name); }, (s, i, at) => [
+    grid(3, field('Type of sample', at + 'name'), field(i ? 'Location (blank = same as above)' : 'Location', at + 'loc'), field('Admix, e.g. 10% Sand Mix', at + 'admix')),
+    el('p', { className: 'hint', textContent: 'Fill what was tested; "-" is printed for the rest. Plastic limit can be NP.' }),
+    grid(3, field('Liquid limit %', at + 'll', true), field('Plastic limit %', at + 'pl', true), field('Optimum moisture %', at + 'omc', true), field('Max dry density (g/cc)', at + 'mdd', true), field('CBR soaked %', at + 'cbr', true)),
+    result(`x.rows.${i}.pi`, 'Plasticity index'),
+    el('h3', { textContent: 'Grading, if tested' }), ...sievePart(at, s, `rows.${i}.pass`)]);
+  if (r.type === 'density') return [field('Material', 'material'), ...rowsPart('point', 5, () => Lab.point(), (p, i, at) => [
+    field('Location, e.g. Km. 1/6', at + 'loc'),
+    grid(2, field('Empty cutter (g)', at + 'cutter', true), field('Cutter + wet soil (g)', at + 'wet', true), field('Volume of cutter (cc)', at + 'vol', true), field('Moisture content %', at + 'w', true), field('Lab density, MDD (g/cc)', at + 'mdd', true)),
+    grid(2, result(`x.rows.${i}.dry`, 'Dry density'), result(`x.rows.${i}.comp`, 'Compaction', ' %'))])];
   const parts = [];
   for (const k in SAMPLES) {
     const { name, from, to } = SAMPLES[k], s = r.samples[k], box = el('input', { type: 'checkbox', checked: s.on, id: 'on-' + k });
@@ -198,7 +237,24 @@ function readingsPart(r) {
   }
   return parts;
 }
-const result = (key, label) => { const b = el('b'); b.dataset.o = key; b.dataset.label = label; return el('div', { className: 'foot' }, b); };
+// Several mixes, samples or points on one report
+function rowsPart(what, max, make, draw) {
+  const r = cur(), redo = () => { r.checked = false; changed(); drawForm(); };
+  const cards = r.rows.map((row, i) => {
+    const rm = el('button', { type: 'button', textContent: `Remove this ${what}` }); twice(rm, 'Tap again to remove', () => { r.rows.splice(i, 1); redo(); });
+    return el('div', { className: 'card' }, ...draw(row, i, `rows.${i}.`), ...(r.rows.length > 1 ? [el('div', { className: 'foot' }, rm)] : []));
+  });
+  const add = el('button', { type: 'button', textContent: `Add a ${what}`, disabled: r.rows.length >= max }); add.onclick = () => { r.rows.push(make()); redo(); };
+  return [...cards, el('div', { className: 'foot' }, add)];
+}
+// Weights retained, for anything with its own sieve list
+function sievePart(at, o, key) {
+  const list = Lab.sieveList(o.sieves) || [], sizes = field('Sieves used, in mm', at + 'sieves');
+  sizes.querySelector('input').onchange = () => { cur().checked = false; changed(); drawForm(); };
+  return [sizes, ...(list.length ? [field('Total dry sample weight (g)', at + 'total', true),
+    table(['Sieve', 'Weight retained (g)', '% passing'], list.map((s, i) => [td(s.mm + ' mm'), td(input(`${at}ret.${s.key}`, true, `Retained on ${s.mm} mm`)), out(`x.${key}.${i}`)]))] : [])];
+}
+const result = (key, label, unit = '') => { const b = el('b'); b.dataset.o = key; b.dataset.label = label; b.dataset.unit = unit; return el('div', { className: 'foot' }, b); };
 const aivPart = () => [el('h3', { textContent: 'Impact value, if tested' }), grid(2, field('Sample weight (g)', 'aivW', true), field('Weight passing 2.36mm (g)', 'aivP', true)), result('aiv', 'Impact value')];
 
 function drawForm() {
@@ -218,12 +274,12 @@ function drawForm() {
     f.append(el('label', { className: 'tick' }, c, 'I compared these readings with the register'));
   }
   f.append(el('h2', { textContent: 'Report details', style: 'margin-top:28px' }), grid(2, field('Memo No.', 'memo', true), field('Report date', 'date', true)));
-  if (r.type === 'core') f.append(area('Name of ULB, work, contractor and work order', 'ulb'), field('Name of work', 'work'), grid(2, field('Grade', 'grade'), field('Date of casting', 'cast')));
+  if (r.type === 'core') f.append(...contractorPart(r), area('Name of ULB, work, contractor and work order', 'ulb'), field('Name of work', 'work'), grid(2, field('Grade', 'grade'), field('Date of casting', 'cast')));
   else {
-    f.append(el('label', { className: 'f' }, 'To', input('to.0'), input('to.1', false, 'Address line 2'), input('to.2', false, 'Address line 3')), area('Subject', 'subject'), field('Reference', 'reference'));
+    f.append(...officePart(r), el('label', { className: 'f' }, 'To', input('to.0'), input('to.1', false, 'Address line 2'), input('to.2', false, 'Address line 3')), ...contractorPart(r), area('Subject', 'subject'), field('Reference', 'reference'));
     if (r.type === 'cube') f.append(grid(3, field('Location', 'location'), field('Grade / mix', 'grade'), field('Date of casting', 'cast')));
     else if (r.type === 'brick') f.append(grid(3, field('Location', 'location'), field('Trade mark', 'trade'), field('Bed face (cm²)', 'area')), el('p', { className: 'hint', textContent: 'Bed face is length × width: 171 for 19×9×9 cm, 253 for 23×11×7 cm.' }));
-    else f.append(area('Location', 'location'));
+    else if (r.type !== 'density') f.append(area(r.type === 'soil' ? 'Location, if not given with the sample' : 'Location', 'location'));
   }
   f.append(field('Name of this page (not printed)', 'title'));
   const del = el('button', { type: 'button', textContent: 'Remove this page' });
@@ -232,6 +288,49 @@ function drawForm() {
   if (at) $(at)?.focus();
   update();
 }
+/* Names used on finished reports: pick one, or be told when a new one looks like a slip */
+let saved = { offices: [], contractors: [] };
+function picker(label, list, use) {
+  if (!list.length) return [];
+  const s = el('select', { ariaLabel: label }, el('option', { value: '', textContent: label }), ...list.slice(0, 200).map((t, i) => el('option', { value: i, textContent: t })));
+  s.onchange = () => { if (s.value !== '') { use(+s.value); changed(); drawForm(); } };
+  return [el('label', { className: 'f' }, s)];
+}
+function hint(now, meant, use) {
+  if (!meant) return [];
+  const b = el('button', { type: 'button', textContent: 'Use this' }); b.onclick = () => { use(); changed(); drawForm(); };
+  return [el('div', { className: 'note' }, el('span', {}, 'Used before: ', el('mark', { textContent: meant }), `. Now: ${now}`), b)];
+}
+function officePart(r) {
+  const list = saved.offices.map(o => o.filter(Boolean).join(', ')), now = r.to.map(t => t.trim()).filter(Boolean).join(', '), meant = Records.suggest(now, list);
+  const use = i => { r.to = saved.offices[i].slice(); };
+  return [...picker('Use a saved office…', list, use), ...hint(now, meant, () => use(list.indexOf(meant)))];
+}
+function contractorPart(r) {
+  const now = Records.contractorOf(r), meant = Records.suggest(now, saved.contractors);
+  return [...picker('Use a saved contractor…', saved.contractors, i => Records.setContractor(r, saved.contractors[i])), ...hint(now, meant, () => Records.setContractor(r, meant))];
+}
+
+/* Doubtful words: the box is outlined and the words are shown under it until ticked off or changed */
+let drawnDoubts = '';
+function markDoubts(r) {
+  const list = Lab.openDoubts(r), now = r.id + JSON.stringify(list) + (letterPages.length > 0), f = $('form');
+  if (now === drawnDoubts && f.querySelectorAll('.note.d').length === list.length) return;
+  drawnDoubts = now;
+  f.querySelectorAll('.note.d').forEach(n => n.remove()); f.querySelectorAll('.doubt').forEach(n => n.classList.remove('doubt'));
+  for (const d of list.slice().reverse()) {
+    const box = $('i-' + d.field.replaceAll('.', '-')); if (!box) continue;
+    const show = el('button', { type: 'button', textContent: 'Show' }), done = el('button', { type: 'button', textContent: 'It is right' });
+    show.onclick = () => {
+      const i = box.value.indexOf(d.text); box.focus(); if (i >= 0) box.setSelectionRange(i, i + d.text.length);
+      const page = $('letter').children[d.page - 1]; if (letterPages.length && page) { view(true); page.scrollIntoView({ block: 'nearest' }); }
+    };
+    done.onclick = () => { r.doubts = r.doubts.filter(x => x !== d); changed(); update(); };
+    box.classList.add('doubt');
+    box.closest('label').after(el('div', { className: 'note d' }, el('span', {}, 'Hard to read: ', el('mark', { textContent: d.text }), d.note ? `. ${d.note}` : '', d.page ? ` (page ${d.page})` : ''), show, done));
+  }
+}
+
 // First press arms the button, second does it. Disarms after 4 seconds.
 function twice(b, armed, act) {
   const was = b.textContent; let t;
@@ -269,7 +368,10 @@ function update() {
   document.querySelectorAll('#form [data-o]').forEach(e => {
     const [k, i] = e.dataset.o.split('.');
     let t;
-    if (k === 'avg') t = v.avg == null ? '' : `Average ${f(v.avg)}${v.remark ? ', ' + v.remark : ''}`;
+    if (k === 'x') { // any path into the results
+      const x = e.dataset.o.slice(2).split('.').reduce((a, p) => a == null ? a : a[p], v);
+      t = x == null ? '' : `${e.dataset.label ? e.dataset.label + ' ' : ''}${typeof x === 'number' ? f(x) : x}${e.dataset.unit || ''}`;
+    } else if (k === 'avg') t = v.avg == null ? '' : `Average ${f(v.avg)}${v.remark ? ', ' + v.remark : ''}`;
     else if (k === 'final') t = f(v.rows[i].final);
     else if (k === 'fm') t = v.sand.fm == null ? '' : `${e.dataset.label} ${f(v.sand.fm)}`;
     else if (k === 'aiv' || k === 'fe') t = v[k] == null ? '' : `${e.dataset.label} ${f(v[k])} %`;
@@ -282,6 +384,7 @@ function update() {
     ...list('On hold:', c.held ? [c.held + ', so this page cannot be issued'] : [], 'bad'), ...list('Correct:', c.errors, 'bad'), ...list('Still needed:', c.missing), ...list('Please check:', c.warn));
   const ready = job.reports.filter(x => Lab.check(x).ready).length;
   $('b-one').disabled = !c.ready;
+  markDoubts(r);
   $('b-all').hidden = job.reports.length < 2; $('b-all').disabled = !ready; $('b-all').textContent = `Download all ready (${ready} of ${job.reports.length})`;
   drawTabs(); preview();
 }
@@ -314,7 +417,7 @@ function render() { $('work').hidden = !job.reports.length; if (job.reports.leng
 const slug = s => s.normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 70) || 'Lab';
 function save(reports, name) {
   reports = reports.filter(r => Lab.check(r).ready); if (!reports.length) return;
-  Platform.savePdf(ReportPdf.build(jspdf.jsPDF, reports).output('blob'), name + '.pdf');
+  Platform.saveFile(ReportPdf.build(jspdf.jsPDF, reports).output('blob'), name + '.pdf');
   say(`${name}.pdf downloaded, ${reports.length} page${reports.length > 1 ? 's' : ''}.`);
 }
 $('b-one').onclick = () => save([cur()], slug(cur().title));
@@ -326,28 +429,42 @@ const plain = o => JSON.parse(JSON.stringify(o));
 function changed() { clearTimeout(timer); const target = job; timer = setTimeout(() => store(target), 500); }
 function store(target) {
   if (!target.reports.length && !jobs.some(j => j.id === target.id)) return;
-  const { id, ...body } = plain(target); body.updated = Date.now();
-  try { Platform.jobs.put(id, body); loadJobs(); } catch (e) { console.error(e); say('This job is not being saved in the browser. Download the PDF before closing the page.', true); }
+  const { id, ...body } = plain(target), old = jobs.find(j => j.id === id);
+  if (old && JSON.stringify(old.reports) === JSON.stringify(body.reports)) return; // nothing new, so do not spend a write
+  body.updated = Date.now();
+  try { Platform.jobs.put(id, body); } catch (e) { console.error(e); say('This job could not be kept in the browser. Download the PDF before closing the page.', true); }
+  listJobs();
 }
-function loadJobs() {
+function listJobs() {
   try { jobs = Platform.jobs.all().sort((a, b) => (b.updated || 0) - (a.updated || 0)); } catch (e) { console.error(e); jobs = []; }
-  drawJobs();
+  saved = Records.names(jobs); drawJobs();
 }
 const flush = () => { clearTimeout(timer); store(job); };
 function open(j) {
   if (busy) return say('Wait for the reading to finish, or press Stop.', false, true);
-  flush(); job = j; sel = 0; letterPages.forEach(URL.revokeObjectURL); letterPages = []; drawLetter(); view(false); say(''); render(); toggleJobs(false);
+  flush(); Platform.jobs.sync(); job = j; sel = 0; letterPages.forEach(URL.revokeObjectURL); letterPages = []; drawLetter(); view(false); say(''); render(); toggleJobs(false);
 }
+function found() { // jobs with a matching page, and those pages
+  const q = $('q').value, type = $('q-type').value;
+  return jobs.map(j => ({ j, hits: (j.reports || []).filter(r => Records.matches(r, q, type)) })).filter(x => x.hits.length || (!q.trim() && !type));
+}
+const SHOW = 100;
 function drawJobs() {
-  $('jobs-note').textContent = jobs.length ? 'Kept in this browser on this computer only.' : 'No saved jobs yet. A job is saved by itself as soon as it has a page.';
-  $('job-list').replaceChildren(...jobs.map(j => {
-    const rs = j.reports || [], ready = rs.filter(r => Lab.check(r).ready).length;
-    const b = el('button', { type: 'button', className: 'open' }, rs.map(r => r.title).join(', ').slice(0, 120) || 'Empty job', el('small', { textContent: `${ready} of ${rs.length} ready, last changed ${Lab.fmtDate(new Date(j.updated || 0))}` }));
-    b.onclick = () => open(plain(j));
+  const list = found(), all = list.length === jobs.length;
+  $('jobs-note').textContent = !jobs.length ? 'No saved jobs yet. A job is saved by itself as soon as it has a page.'
+    : !list.length ? 'Nothing found. Try fewer words, or part of the name.'
+    : `${all ? jobs.length : `${list.length} of ${jobs.length}`} job${jobs.length > 1 ? 's' : ''}${list.length > SHOW ? `, the latest ${SHOW} shown. Search to narrow them down` : ''}.${Platform.jobs.isOnline() ? '' : ' Kept in this browser on this computer only.'}`;
+  $('b-register').disabled = !list.some(x => x.hits.length);
+  $('job-list').replaceChildren(...list.slice(0, SHOW).map(({ j, hits }) => {
+    const rs = j.reports || [], ready = rs.filter(r => Lab.check(r).ready).length, first = hits[0] || rs[0];
+    const b = el('button', { type: 'button', className: 'open' }, rs.map(r => r.title).join(', ').slice(0, 120) || 'Empty job',
+      el('small', { textContent: first ? [first.type === 'core' ? first.ulb : first.to.filter(Boolean).join(', '), Records.contractorOf(first), first.reference].filter(Boolean).join(' | ').slice(0, 200) : '' }),
+      el('small', { textContent: `${ready} of ${rs.length} ready, last changed ${Lab.fmtDate(new Date(j.updated || 0))}` }));
+    b.onclick = () => { const at = Math.max(0, rs.indexOf(hits[0])); open(plain(j)); if (at && job.id === j.id) { sel = at; render(); } };
     const d = el('button', { type: 'button', textContent: 'Delete' });
     twice(d, 'Tap again to delete', () => {
       if (j.id === job.id) { clearTimeout(timer); job = newJob(); sel = 0; render(); }
-      Platform.jobs.remove(j.id); loadJobs();
+      Platform.jobs.remove(j.id); listJobs();
     });
     return el('li', {}, b, d);
   }));
@@ -355,11 +472,64 @@ function drawJobs() {
 function toggleJobs(on) { $('jobs').hidden = !on; $('b-jobs').setAttribute('aria-expanded', on); }
 $('b-jobs').onclick = () => toggleJobs($('jobs').hidden);
 $('b-new').onclick = () => open(newJob());
+$('q').oninput = $('q-type').onchange = drawJobs;
+for (const t in TYPES) $('q-type').append(el('option', { value: t, textContent: TYPES[t] }));
+$('b-register').onclick = async () => {
+  flush();
+  try { if (!window.XLSX) await loadScript('vendor/xlsx.full.min.js'); } catch (e) { return say(e.say, true); }
+  const rows = Records.register(found().flatMap(x => x.hits)), sheet = XLSX.utils.aoa_to_sheet(rows), book = XLSX.utils.book_new();
+  sheet['!cols'] = Records.WIDTHS.map(wch => ({ wch })); sheet['!autofilter'] = { ref: sheet['!ref'] };
+  XLSX.utils.book_append_sheet(book, sheet, 'Register');
+  const name = `Lab_register_${Lab.fmtDate(new Date()).replaceAll('/', '-')}.xlsx`;
+  Platform.saveFile(new Blob([XLSX.write(book, { type: 'array', bookType: 'xlsx' })]), name);
+  say(`${name} downloaded, ${rows.length - 1} report${rows.length > 2 ? 's' : ''}.`);
+};
+
+/* ---------- login and online saving ---------- */
+Platform.jobs.onState((state, moved = []) => {
+  $('saved').textContent = { saving: 'Saving…', saved: 'Saved online', waiting: 'Not saved online yet', failed: 'Not saved online yet, will try again', login: 'Not saved online: log in' }[state];
+  if (state === 'login') askLogin('This device was logged out. Your work here is kept. Log in to save it online.');
+  for (const [from, to] of moved) {
+    if (job.id === from) job.id = to;
+    say('This job was also changed on another device, so both copies are kept. Compare them in Saved jobs and delete the wrong one.', true);
+  }
+  if (state === 'saved' || moved.length) listJobs();
+});
+function askLogin(why = '') { $('login').hidden = false; $('login-say').textContent = why; $('login-in').focus(); }
+$('login-form').onsubmit = async e => {
+  e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true; $('login-say').textContent = '';
+  try { await Platform.login($('login-in').value); $('login-in').value = ''; $('login').hidden = true; await begin(); }
+  catch (x) { $('login-say').textContent = { wrong_password: 'That is not the password. It is the APP_PASSWORD set in Vercel.', too_many: 'Too many wrong tries. Wait 15 minutes.', offline: WHY.offline }[x?.code] || 'Login did not work. Try again.'; }
+  b.disabled = false;
+};
+twice($('b-out'), 'Tap again to log out', async () => {
+  flush();
+  try { await Platform.logout(); location.reload(); }
+  catch (e) { say(e.code === 'unsaved' ? 'Some work is not saved online yet, so you are still logged in. Check the internet and try again.' : WHY.offline, true); }
+});
+// Take in what other devices saved. The open job is swapped only if nothing here is waiting to be saved.
+let fetched = 0;
+async function refresh() {
+  const changedIds = await Platform.jobs.load(); fetched = Date.now(); listJobs();
+  const j = jobs.find(x => x.id === job.id);
+  if (j && changedIds.includes(job.id) && job.reports.length) { job = plain(j); render(); }
+}
+let begun = false;
+async function begin() {
+  const s = await Platform.session();
+  if (s.needed && !s.ok) return askLogin();
+  document.querySelector('nav').hidden = document.querySelector('main').hidden = false; $('b-out').hidden = !s.needed;
+  $('jobs-note').textContent = 'Loading saved jobs…';
+  if (!begun) { begun = true; await Platform.jobs.start(); } else await Platform.jobs.sync();
+  try { await refresh(); if (Platform.jobs.isOnline() && !$('saved').textContent) $('saved').textContent = 'Saved online'; }
+  catch (e) { console.error(e); listJobs(); if (e?.code !== 'login') say('Saved jobs could not be loaded. You can still work; reload the page to try again.', true); }
+  if (jobs.length && !job.reports.length) toggleJobs(true);
+}
 
 /* ---------- start ---------- */
 for (const t in TYPES) {
   const b = el('button', { type: 'button', textContent: TYPES[t] });
-  b.onclick = () => { job.reports.push(Lab.blank(t)); sel = job.reports.length - 1; changed(); render(); };
+  b.onclick = () => { job.reports.push(Lab.blank(t)); sel = job.reports.length - 1; toggleJobs(false); changed(); render(); };
   $('blank-btns').append(b);
 }
 for (const [drop, inp, go] of [['d-letter', 'f-letter', readLetter], ['d-read', 'f-read', readReadings]]) {
@@ -373,8 +543,13 @@ addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', 
 $('b-stop').onclick = () => busy?.abort();
 drawLetter();
 
-addEventListener('pagehide', flush);
-addEventListener('storage', loadJobs); // another tab saved a job
+const leave = () => { flush(); Platform.jobs.sync(true); };
+addEventListener('pagehide', leave);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) leave();
+  else if (begun && Platform.jobs.isOnline() && !busy && Date.now() - fetched > 300000) Platform.jobs.sync().then(refresh).catch(() => {});
+});
+addEventListener('storage', () => { if (begun && !Platform.jobs.isOnline()) Platform.jobs.load().then(listJobs); }); // another tab saved a job
 
-loadJobs(); if (jobs.length) toggleJobs(true);
+begin().catch(() => { askLogin(WHY.offline); });
 }

@@ -11,12 +11,23 @@
 <header>
   <div class="in">
     <div><h1>Lab report maker</h1><p>Divisional Research Laboratory, P.W.D. Baloda Bazar</p></div>
-    <nav><button id="b-new" type="button">New job</button><button id="b-jobs" type="button" aria-expanded="false" aria-controls="jobs">Saved jobs</button></nav>
+    <nav hidden><span id="saved" role="status"></span><button id="b-new" type="button">New job</button><button id="b-jobs" type="button" aria-expanded="false" aria-controls="jobs">Saved jobs</button><button id="b-out" type="button" hidden>Log out</button></nav>
   </div>
 </header>
-<section id="jobs" hidden aria-label="Saved jobs"><div class="in"><p id="jobs-note">Loading saved jobs…</p><ul id="job-list"></ul></div></section>
+<section id="jobs" hidden aria-label="Saved jobs"><div class="in">
+  <div class="find"><label class="f">Search letter number, contractor, work or office<input id="q" type="search" autocomplete="off"></label>
+    <label class="f">Test<select id="q-type"><option value="">All tests</option></select></label>
+    <button id="b-register" type="button">Download register (Excel)</button></div>
+  <p id="jobs-note">Loading saved jobs…</p><ul id="job-list"></ul></div></section>
 
-<main class="in">
+<section id="login" class="in" hidden>
+  <form id="login-form"><h2>Log in</h2><p>Type the app password. This device stays logged in for 90 days.</p>
+    <input type="text" name="username" value="lab" autocomplete="username" hidden>
+    <label class="f">Password<input id="login-in" type="password" autocomplete="current-password" required></label>
+    <button class="btn">Log in</button><p id="login-say" class="bad" role="alert"></p></form>
+</section>
+
+<main class="in" hidden>
   <section class="drops" aria-label="Upload">
     <div class="drop" id="d-letter">
       <h2>1. Client's letter</h2>
@@ -54,6 +65,7 @@
 <script src="vendor/pdf.min.js"></script>
 <script src="calc.js"></script>
 <script src="report-pdf.js"></script>
+<script src="records.js"></script>
 <script src="prompts.js"></script>
 <script src="platform.js"></script>
 <script src="app.js"></script>
