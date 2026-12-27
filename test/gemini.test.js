@@ -7,7 +7,7 @@ const never = async () => { throw new Error('must not be called'); };
 
 test('returns the parsed answer and keeps the key in a header', async () => {
   let seen; const r = await read({ body, env, fetch: async (u, o) => { seen = { u, o }; return says('[{"type":"cube"}]')(); } });
-  assert.deepEqual(r, { status: 200, body: { answer: [{ type: 'cube' }], model: 'gemini-helium', backup: false } });
+  assert.deepEqual(r, { status: 200, body: { answer: [{ type: 'cube' }], model: 'gemini-3.6-flash', backup: false } });
   assert.equal(seen.o.headers['x-goog-api-key'], 'k'); assert.ok(!seen.u.includes('key='));
 });
 test('stray spaces around the API key do not matter', async () => {
@@ -16,22 +16,30 @@ test('stray spaces around the API key do not matter', async () => {
   assert.equal(r.status, 200);
   assert.equal(seen.headers['x-goog-api-key'], 'k');
 });
-test('a busy or slow model is replaced by the next one, a bad key is not retried', async () => {
-  const run = async (plan) => { const used = []; const r = await read({ body, env, pause: 0, fetch: async u => { const m = /models\/([^:]+)/.exec(u)[1]; used.push(m); return plan(m)(); } }); return [used, r]; };
-  const late = async () => { throw new DOMException('late', 'TimeoutError'); };
-  let [used, r] = await run(m => m === 'gemini-4-hydrogen' ? says('[]') : answer({}, 503));
-  assert.deepEqual(used, ['gemini-helium', 'gemini-helium', 'gemini-4-hydrogen']); assert.equal(r.body.backup, true);
-  [used, r] = await run(m => m === 'gemini-3.5-flash-lite' ? says('[]') : late);
-  assert.deepEqual(used, ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']); assert.equal(r.status, 200);
+test('a busy model is replaced at once, a bad key is not retried', async () => {
+  const run = async plan => { const used = []; const r = await read({ body, env, fetch: async u => { const m = /models\/([^:]+)/.exec(u)[1]; used.push(m); return plan(m)(); } }); return [used, r]; };
+  let [used, r] = await run(m => m === 'gemini-3.5-flash-lite' ? says('[]') : answer({}, 503));
+  assert.deepEqual(used, ['gemini-3.6-flash', 'gemini-helium', 'gemini-3.5-flash-lite']); assert.equal(r.body.backup, true);
+  [used, r] = await run(() => answer({}, 503));
+  assert.equal(used.length, 6); assert.equal(used[5], used[0]); assert.equal(r.body.code, 'busy');
   [used, r] = await run(() => answer({}, 403)); assert.equal(used.length, 1); assert.equal(r.body.code, 'bad_key');
 });
+test('a stalled model does not hold up the next one, and is stopped when another answers', async () => {
+  let stopped = 0;
+  const stall = o => new Promise((_, no) => o.signal.addEventListener('abort', () => { stopped++; no(new Error('stopped')); }));
+  let r = await read({ body, env, stagger: 20, fetch: async (u, o) => /3\.6/.test(u) ? stall(o) : says('[]')() });
+  assert.equal(r.body.model, 'gemini-helium'); assert.equal(stopped, 1);
+  r = await read({ body, env, stagger: 20, fetch: (u, o) => /3\.6/.test(u) ? new Promise(ok => setTimeout(() => ok(says('[]')()), 50)) : stall(o) });
+  assert.equal(r.body.model, 'gemini-3.6-flash'); assert.equal(r.body.backup, false); // slow but first to answer
+  r = await read({ body, env, stagger: 5, limit: 60, fetch: (u, o) => stall(o) });
+  assert.equal(r.body.code, 'slow');
+});
 test('failures become plain codes', async () => {
-  const code = async (f, e = env) => (await read({ body, env: e, fetch: f, pause: 0 })).body.code;
+  const code = async (f, e = env) => (await read({ body, env: e, fetch: f })).body.code;
   assert.equal(await code(never, {}), 'no_key');
   assert.equal(await code(answer({}, 429)), 'rate_limited');
   assert.equal(await code(answer({ error: { message: 'API key not valid.' } }, 400)), 'bad_key');
   assert.equal(await code(answer({}, 503)), 'busy');
-  assert.equal(await code(async () => { throw new DOMException('late', 'TimeoutError'); }), 'slow');
   assert.equal(await code(answer({}, 404)), 'bad_model');
   assert.equal(await code(says('[{"type":', 'MAX_TOKENS')), 'invalid_json');
   assert.equal(await code(answer({ promptFeedback: { blockReason: 'OTHER' } })), 'refused');

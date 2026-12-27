@@ -86,12 +86,12 @@ async function ask(files, doing, work) {
     const images = await forGemini(got.pages);
     if (busy.signal.aborted) throw { code: 'cancelled' };
     const order = images.length ? `The ${images.length} image(s) are the pages in order.` : 'The readings are in the sheet contents at the end.';
-    const from = Date.now(), tick = () => { const s = Math.round((Date.now() - from) / 1000); $('status-text').textContent = `${doing} ${s} seconds so far. It can take a minute or two.`; };
+    const from = Date.now(), tick = () => { const s = Math.round((Date.now() - from) / 1000); $('status-text').textContent = `${doing} ${s} seconds so far. It usually takes under a minute.`; };
     say(doing, false, true); tick(); const clock = setInterval(tick, 5000);
     let reply; try { reply = await Platform.read(work.prompt(Lab.fmtDate(new Date()), order, got.text), images, busy.signal); } finally { clearInterval(clock); }
     const ans = reply.answer;
     work.done(Array.isArray(ans) ? ans : Array.isArray(ans?.reports) ? ans.reports : [ans]);
-    if (reply.backup) say(`${$('status-text').textContent} Gemini was busy, so a backup model (${reply.model}) read this. Check it extra carefully.`);
+    if (reply.backup) say(`${$('status-text').textContent} The usual Gemini model was slow or busy, so ${reply.model} read this. Check it extra carefully.`);
   } catch (e) {
     if (e?.code === 'cancelled') say('Stopped.');
     else {
