@@ -62,23 +62,26 @@
   const f2 = v => v.toFixed(2);
   function resultOf(r) {
     const v = L.compute(r), part = (label, x, unit = '') => x == null ? [] : [`${label} ${typeof x === 'number' ? f2(x) : x}${unit}`];
+    if ('avg' in v && v.avg == null) return ''; // some readings were left blank
     if (r.type === 'cube' || r.type === 'brick') return `${f2(v.avg)} kg/cm2`;
     if (r.type === 'core') return `${f2(v.avg)} N/mm2, ${v.remark}`;
+    if ((r.type === 'wmm' || r.type === 'wbm') && !v.pass && v.aiv == null && v.fe == null) return '';
+    if (r.type === 'sand' && !Object.keys(L.SAMPLES).some(k => v[k].done)) return '';
     if (r.type === 'sand') return [...(r.samples.sand.on ? part('FM', v.sand.fm) : []), ...(r.samples.m20.on ? part('AIV', v.aiv, ' %') : [])].join(', ') || 'Grading done';
     if (r.type === 'wmm' || r.type === 'wbm') return [...part('AIV', v.aiv, ' %'), ...part('FI + EI', v.fe, ' %')].join(', ') || 'Grading done';
-    if (r.type === 'bitumen') return r.rows.map((m, i) => `${m.name.replace(/\s+/g, ' ')}${v.rows[i].bit == null ? ' grading done' : ' ' + f2(v.rows[i].bit) + ' %'}`).join(', ');
+    if (r.type === 'bitumen') return r.rows.map((m, i) => `${m.name.replace(/\s+/g, ' ')}${v.rows[i].bit == null ? (v.rows[i].pass ? ' grading done' : '') : ' ' + f2(v.rows[i].bit) + ' %'}`).join(', ');
     if (r.type === 'soil') return r.rows.map((s, i) => [s.name, ...(has(s.ll) ? ['LL ' + s.ll] : []), ...(has(s.pl) ? ['PL ' + s.pl] : []), ...part('PI', v.rows[i].pi), ...(has(s.omc) ? ['OMC ' + s.omc] : []), ...(has(s.mdd) ? ['MDD ' + s.mdd] : []), ...(has(s.cbr) ? ['CBR ' + s.cbr] : [])].join(' ')).join('; ');
-    return r.rows.map((p, i) => `${p.loc}: ${f2(v.rows[i].comp)} %`).join(', ');
+    return r.rows.map((p, i) => `${p.loc}: ${v.rows[i].comp == null ? '-' : f2(v.rows[i].comp) + ' %'}`).join(', ');
   }
   const HEADS = ['S. No.', 'Memo No.', 'Report date', 'Test', 'Office', 'Subject / work', 'Contractor', "Client's letter", 'Location', 'Grade', 'Date of casting', 'Date of testing', 'Result', 'Status'];
   const WIDTHS = [6, 10, 12, 13, 34, 70, 28, 36, 18, 10, 13, 13, 30, 16];
-  // One row per report page. A result is given only for a page that may be issued.
+  // One row per report page. A result is given only for a page that may be issued, or was downloaded with blanks on purpose.
   function register(reports, today = new Date()) {
     const when = r => (L.parseDate(r.date) || L.parseDate(r.test) || new Date(9999, 0)).getTime();
     return [HEADS, ...reports.slice().sort((a, b) => when(a) - when(b)).map((r, i) => {
-      const c = L.check(r, today);
+      const c = L.check(r, today), withBlanks = !c.ready && r.blankOk && c.canBlank;
       return [i + 1, r.memo, r.date, L.TYPES[r.type], r.type === 'core' ? '' : r.to.map(has).filter(Boolean).join(', '), r.type === 'core' ? r.ulb : r.subject, contractorOf(r), r.type === 'core' ? '' : r.reference,
-        r.type === 'core' ? '' : r.location, r.grade || r.kind || '', r.cast || '', r.test || '', c.ready ? resultOf(r) : '', c.ready ? 'Ready' : c.held ? 'On hold' : 'Not finished'];
+        r.type === 'core' ? '' : r.location, r.grade || r.kind || '', r.cast || '', r.test || '', c.ready || withBlanks ? resultOf(r) : '', c.ready ? 'Ready' : withBlanks ? 'Issued with blanks' : c.held ? 'On hold' : 'Not finished'];
     })];
   }
 

@@ -33,3 +33,8 @@ test('register gives results only for pages that can be issued', () => {
   assert.equal(head.length, a.length); assert.equal(head.length, R.WIDTHS.length);
   assert.deepEqual([a[0], a[6], a[12], a[13]], [1, 'M/s Ram Kumar Verma, Palari', '266.67 kg/cm2', 'Ready']); assert.deepEqual([b[12], b[13]], ['', 'Not finished']);
 });
+test('register shows pages downloaded with blanks, without inventing a result', () => {
+  const [, a, b, c] = R.register([cube(S, { reference: '', blankOk: true }), cube(S, { loads: ['60', '', '60'], blankOk: true }), cube(S, { reference: '' })], today);
+  assert.deepEqual([a[12], a[13], b[12], b[13], c[12], c[13]], ['266.67 kg/cm2', 'Issued with blanks', '', 'Issued with blanks', '', 'Not finished']);
+  for (const t in L.TYPES) assert.equal(typeof R.register([Object.assign(L.blank(t), { blankOk: true })], today)[1][12], 'string', t);
+});

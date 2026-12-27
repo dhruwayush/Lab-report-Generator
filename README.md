@@ -34,7 +34,8 @@ All strengths, averages, sieve percentages and the PDF are worked out by fixed f
 
 - Readings are typed or copied from the register. The app never fills in, suggests or adjusts one.
 - Copied readings need a tick that they match the register.
-- A page cannot be downloaded with missing readings or a testing date in the future.
+- Empty fields stop the normal download. "Download anyway" lists them and prints them empty; an average with a missing reading is left empty too.
+- A page cannot be downloaded with wrong entries or a testing date in the future.
 - The core report uses the lab's own correction factor, 0.1n + 0.78. IS 516 gives 0.11n + 0.78.
 
 Online, jobs are saved in the private Blob store, one file per year, about 20 seconds after the last change. The free Vercel plan includes about 2,000 writes a month and switches storage off for 30 days beyond that. If two devices change the same job, both copies are kept. Uploaded pages are not stored.

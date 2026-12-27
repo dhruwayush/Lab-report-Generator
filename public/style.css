@@ -87,3 +87,4 @@ nav{flex-wrap:wrap}
 mark{background:var(--cell);color:inherit;padding:0 3px;border-radius:3px;font-weight:600}
 .card{border-top:1px solid var(--line);padding-top:12px;margin-top:16px}
 @media(max-width:560px){.find{grid-template-columns:minmax(0,1fr)}}
+#blanks{border:2px solid var(--warn);border-radius:6px;padding:10px 14px;margin-bottom:10px}#blanks p{margin:4px 0}#blanks ul{margin:4px 0;padding-inline-start:20px}#blanks .bar{margin:8px 0 0}

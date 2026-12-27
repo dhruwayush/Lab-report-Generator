@@ -69,3 +69,10 @@ test('doubtful words: kept while in the box, gone once changed, a note if they a
   assert.deepEqual(L.openDoubts(r).map(d => d.field), ['subject', 'to.1', 'cast']); assert.equal(r.unsure.length, 2);
   r.subject = 'vide Agency Ram Varma'; assert.equal(L.openDoubts(r).length, 2);
 });
+test('blanks may be printed on request, but not wrong, future or unticked entries', () => {
+  const can = m => L.check(cube(m), today).canBlank;
+  assert.equal(can({ loads: ['60', '', '60'] }), true); assert.equal(can({ reference: '', to: ['', '', ''], cast: '' }), true); assert.equal(can({}), false); // nothing blank
+  assert.equal(can({ loads: ['60', 'x', ''] }), false); assert.equal(can({ loads: ['', '', ''], test: '28/12/2026' }), false);
+  assert.equal(can({ loads: ['60', '', '60'], fromPhoto: true }), false); assert.equal(can({ loads: ['60', '', '60'], fromPhoto: true, checked: true }), true);
+  assert.equal(L.compute(cube({ loads: ['60', '', '60'] })).avg, null); // no average from part of the set
+});

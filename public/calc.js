@@ -208,7 +208,8 @@
       }
       const v = compute(r), each = r.type === 'cube' ? v.each : v.rows.map(o => o.final);
       if (v.avg) each.forEach((x, i) => { if (Math.abs(x - v.avg) > 0.15 * v.avg) warn.push(`${what} ${i + 1} is more than 15% away from the average. Check it was entered as on the register`); });
-      if (r.type === 'core' && !/\d/.test(r.grade)) errors.push('Grade needs a number, such as M 30');
+      if (r.type === 'core' && !r.grade.trim()) missing.push('grade');
+      else if (r.type === 'core' && !/\d/.test(r.grade)) errors.push('Grade needs a number, such as M 30');
     }
     if (r.type === 'brick') {
       need(r.area, 'bed face area');
@@ -297,8 +298,10 @@
     if (!r.date.trim()) warn.push('Report date is blank');
     const rd = parseDate(r.date), td = parseDate(r.test);
     if (rd && td && days(td, rd) < 0) warn.push('Report date is before the testing date');
-    if (r.fromPhoto && !r.checked) missing.push('your tick that the readings match the register');
-    return { missing, errors, warn, held, ready: !missing.length && !errors.length && !held };
+    // Blanks may be printed as blanks if the user says so. Wrong entries, a test not done yet and unticked copied readings may not.
+    const blanks = missing.slice(), untick = r.fromPhoto && !r.checked;
+    if (untick) missing.push('your tick that the readings match the register');
+    return { missing, blanks, errors, warn, held, ready: !missing.length && !errors.length && !held, canBlank: blanks.length > 0 && !untick && !errors.length && !held };
   }
 
   // Words Gemini found hard to read. A doubt is over once it is ticked off or the words are no longer in the box.

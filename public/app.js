@@ -383,7 +383,7 @@ function update() {
   $('checks').replaceChildren(...(c.ready ? [el('p', { className: 'good', textContent: 'Ready to download.' })] : []),
     ...list('On hold:', c.held ? [c.held + ', so this page cannot be issued'] : [], 'bad'), ...list('Correct:', c.errors, 'bad'), ...list('Still needed:', c.missing), ...list('Please check:', c.warn));
   const ready = job.reports.filter(x => Lab.check(x).ready).length;
-  $('b-one').disabled = !c.ready;
+  $('b-one').disabled = !c.ready; $('b-any').hidden = !c.canBlank; $('blanks').hidden = true;
   markDoubts(r);
   $('b-all').hidden = job.reports.length < 2; $('b-all').disabled = !ready; $('b-all').textContent = `Download all ready (${ready} of ${job.reports.length})`;
   drawTabs(); preview();
@@ -415,13 +415,31 @@ function render() { $('work').hidden = !job.reports.length; if (job.reports.leng
 
 /* ---------- download ---------- */
 const slug = s => s.normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 70) || 'Lab';
-function save(reports, name) {
-  reports = reports.filter(r => Lab.check(r).ready); if (!reports.length) return;
+function save(reports, name, withBlanks = false) {
+  const may = r => { const c = Lab.check(r); return c.ready || (withBlanks && c.canBlank); };
+  reports = reports.filter(may); if (!reports.length) return;
   Platform.saveFile(ReportPdf.build(jspdf.jsPDF, reports).output('blob'), name + '.pdf');
   say(`${name}.pdf downloaded, ${reports.length} page${reports.length > 1 ? 's' : ''}.`);
 }
 $('b-one').onclick = () => save([cur()], slug(cur().title));
 $('b-all').onclick = () => save(job.reports, slug(job.reports[0].title) + '_reports');
+// Download with empty places: show what is empty first, then print those places blank
+$('b-any').onclick = () => {
+  const r = cur(), box = $('blanks'), c = Lab.check(r); if (!c.canBlank) return;
+  const whole = job.reports.filter(x => { const k = Lab.check(x); return k.ready || k.canBlank; });
+  const go = (label, list, name) => {
+    const b = el('button', { type: 'button', className: 'btn', textContent: label });
+    b.onclick = () => { for (const x of list) if (!Lab.check(x).ready) x.blankOk = true; save(list, name, true); changed(); box.hidden = true; };
+    return b;
+  };
+  const no = el('button', { type: 'button', textContent: 'Cancel' }); no.onclick = () => { box.hidden = true; $('b-any').focus(); };
+  const show = x => el('li', {}, ...(whole.length > 1 ? [el('b', { textContent: `${x.title || TYPES[x.type]}: ` })] : []), Lab.check(x).blanks.join('; '));
+  const others = whole.filter(x => x !== r && !Lab.check(x).ready);
+  box.replaceChildren(el('p', {}, el('b', { textContent: 'These will be empty on the PDF:' })), el('ul', {}, show(r), ...others.map(show)),
+    el('p', { textContent: 'Results that need a missing reading stay empty too.' }),
+    el('div', { className: 'bar' }, go('Download this page', [r], slug(r.title)), ...(whole.length > 1 ? [go(`Download all ${whole.length} pages`, whole, slug(job.reports[0].title) + '_reports')] : []), no));
+  box.hidden = false; box.querySelector('button').focus();
+};
 
 /* ---------- saved jobs ---------- */
 let timer, jobs = [];
