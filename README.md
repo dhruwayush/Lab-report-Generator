@@ -16,8 +16,8 @@ Get a key from [Google AI Studio](https://aistudio.google.com/apikey). **Never p
 ### Online, on Vercel
 
 1. Import this repository in Vercel.
-2. In Settings, Environment Variables, add `GEMINI_API_KEY` and an `APP_PASSWORD` of your choice.
-3. Deploy again. The app asks for the password before it reads a file, so strangers cannot use up your key. Without `APP_PASSWORD`, reading stays switched off online.
+2. In Settings, Environment Variables, add `GEMINI_API_KEY`.
+3. Deploy again. Anyone with the site address can use your key, so only share it with people you trust.
 
 GitHub Pages will not work, because it cannot keep the key secret.
 

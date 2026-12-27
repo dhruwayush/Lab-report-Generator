@@ -15,7 +15,7 @@ const server = http.createServer(async (req, res) => {
     const chunks = []; let size = 0;
     try { for await (const c of req) { if ((size += c.length) > MAX) return json(413, { code: 'too_large' }); chunks.push(c); } } catch { return; }
     let body; try { body = JSON.parse(Buffer.concat(chunks)); } catch { return json(400, { code: 'failed' }); }
-    const r = await read({ body, password: req.headers['x-app-password'], hosted: false });
+    const r = await read({ body });
     return json(r.status, r.body);
   }
   let file; try { file = path.join(ROOT, decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname)); } catch { file = ''; }

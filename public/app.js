@@ -14,9 +14,6 @@ function say(text, bad = false, stop = false) {
   $('status-text').textContent = text; $('b-stop').hidden = !stop;
 }
 const WHY = {
-  password: 'Type the app password below to read this file. It is the APP_PASSWORD set in Vercel.',
-  wrong_password: 'That password does not match. Type the APP_PASSWORD set in Vercel. If you changed it there, redeploy first.',
-  no_password: 'This site has no APP_PASSWORD set, so reading is switched off. Add it in the hosting settings (see the README).',
   no_key: 'The Gemini API key is not set on the server. Add GEMINI_API_KEY (see the README).',
   bad_key: 'Google did not accept the Gemini API key. Check GEMINI_API_KEY on the server.',
   bad_model: 'Google does not know the Gemini model that is set. Check GEMINI_MODEL on the server.',
@@ -79,10 +76,9 @@ async function gather(files) {
 }
 
 /* ---------- asking Gemini ---------- */
-let retry = null; // the upload waiting for a password
 async function ask(files, doing, work) {
   if (busy || !files.length) return;
-  busy = new AbortController(); lock(true); retry = null; $('pass').hidden = true;
+  busy = new AbortController(); lock(true);
   try {
     say('Opening the file…', false, true);
     const got = await gather(files);
@@ -99,7 +95,6 @@ async function ask(files, doing, work) {
   } catch (e) {
     if (e?.code === 'cancelled') say('Stopped.');
     else {
-      if (/password$/.test(e?.code) && e.code !== 'no_password') { retry = () => ask(files, doing, work); $('pass').hidden = false; $('pass-in').focus(); }
       if (!e?.say && !e?.code) console.error(e); say(e?.say || WHY[e?.code] || 'Something went wrong while reading. Try again, or fill the details in by hand.', true);
     }
   } finally { busy = null; lock(false); }
@@ -378,10 +373,6 @@ addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', 
 $('b-stop').onclick = () => busy?.abort();
 drawLetter();
 
-$('pass').onsubmit = e => {
-  e.preventDefault(); Platform.setPassword($('pass-in').value); $('pass-in').value = ''; $('pass').hidden = true;
-  retry?.();
-};
 addEventListener('pagehide', flush);
 addEventListener('storage', loadJobs); // another tab saved a job
 
