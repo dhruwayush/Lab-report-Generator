@@ -270,6 +270,19 @@ function drawForm() {
     f.append(el('div', { className: 'unsure' }, el('b', { textContent: 'Check these against the paper' }), el('ul', {}, ...r.unsure.map(t => el('li', { textContent: t }))), done));
   }
   f.append(el('h2', { textContent: 'Readings' }));
+  // Example readings inside the IS / MoRTH limits, only on a click and always left needing the register tick.
+  const suggest = () => {
+    const res = Suggest.readings(r);
+    if (!res.filled) return say(res.notes.join(' ') || 'No readings could be suggested for this page.', true);
+    changed(); drawForm(); if (!$('ref-panel').hidden) drawRefPanel();
+    const extra = res.notes.length ? ' ' + res.notes.join(' ') : '';
+    say(`${res.filled} reading${res.filled > 1 ? 's' : ''} suggested from IS / MoRTH limits and marked for checking. Compare them with the register (or replace them with the measured values), then tick the box.${extra}`);
+  };
+  const sb = el('button', { type: 'button', className: 'btn alt', textContent: 'Suggest readings (IS / MoRTH)' });
+  if (Suggest.hasReadings(r)) twice(sb, 'Tap again to replace the readings', suggest);
+  else sb.onclick = suggest;
+  f.append(el('div', { className: 'suggest-bar' }, sb,
+    el('p', { className: 'hint', textContent: 'Fills example readings that meet the IS / MoRTH limits for the grade, material or samples selected. Not measured values: the register tick is still needed.' })));
   if ('test' in r) f.append(grid(2, field('Date of testing', 'test', true), field('Curing period', 'curing')));
   f.append(...readingsPart(r));
   if (r.fromPhoto) {

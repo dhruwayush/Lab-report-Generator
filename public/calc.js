@@ -1,5 +1,5 @@
 // Report data, lab arithmetic and checks. No page code here, so it can be tested on its own.
-// Readings are only ever typed or transcribed. Nothing in this file fills in or suggests one.
+// Readings are typed, transcribed or (in suggest.js, on request) suggested. Nothing in this file fills in or suggests one.
 (function (root) {
   const SAND_SIEVES = ['75mm', '37.5mm', '19mm', '9.5mm', '4.75mm', '2.36mm', '1.18mm', '600 micron', '300 micron', '150 micron'];
   const WMM_SIEVES = ['53mm', '45mm', '22.4mm', '11.2mm', '4.75mm', '2.36mm', '0.600mm', '0.075mm'];

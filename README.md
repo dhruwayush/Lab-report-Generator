@@ -32,8 +32,9 @@ All strengths, averages, sieve percentages and the PDF are worked out by fixed f
 
 ## Rules the app keeps
 
-- Readings are typed or copied from the register. The app never fills in, suggests or adjusts one.
-- Copied readings need a tick that they match the register.
+- Readings are typed, copied from the register, or suggested on request with the **Suggest readings (IS / MoRTH)** button on a report page. The app never fills them in silently.
+- Suggested readings meet the built-in IS / MoRTH limits for the grade, material, sieve list or samples selected (cube loads average the mix-design target mean strength fck + 1.65 s with cubes within ±15%, core h/d and strength, brick strength and water absorption, sand Zone II and graded metal, WMM / WBM grading, binder minimums and DLC fines, soil LL / PI, compaction ≥ 98%). They are example values, not measurements: the page is marked for checking and needs a tick before download, like copied readings. Pressing the button again on a filled page asks for a second tap before replacing anything.
+- Copied, imported and suggested readings need a tick that they match the register.
 - Empty fields stop the normal download. "Download anyway" lists them and prints them empty; an average with a missing reading is left empty too.
 - A page cannot be downloaded with wrong entries or a testing date in the future.
 - The core report uses the lab's own correction factor, 0.1n + 0.78. IS 516 gives 0.11n + 0.78.
@@ -45,7 +46,7 @@ Names offered from past jobs come only from finished pages, and are never put in
 
 ## Files
 
-- `public/calc.js` arithmetic and checks, `public/standards.js` IS / MoRTH / IRC limits, non-reading presets and Excel template import, `public/report-pdf.js` page layouts, `public/prompts.js` what Gemini is asked, `public/app.js` the screen
+- `public/calc.js` arithmetic and checks, `public/standards.js` IS / MoRTH / IRC limits, non-reading presets and Excel template import, `public/suggest.js` on-request example readings within those limits, `public/report-pdf.js` page layouts, `public/prompts.js` what Gemini is asked, `public/app.js` the screen
 - `public/records.js` search, register and saved names, `public/platform.js` login and saving
 - `lib/` the server side: `gemini.js`, `pages.js`, `auth.js`, `jobs.js`. `api/` holds the four addresses the page calls; Vercel runs them online and `server.js` on your own computer
 - `public/vendor` unmodified copies of jsPDF 4.2.1 (MIT), pdf.js 3.11.174 (Apache 2.0) and SheetJS 0.18.5 (Apache 2.0), without their source map links

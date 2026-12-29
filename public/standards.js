@@ -175,6 +175,21 @@
     return m ? parseFloat(m[1]) : null;
   }
 
+  // IS 456:2000 Table 8 / IS 10262: assumed standard deviation (N/mm²) when 30 test results are not available.
+  function assumedStdDev(fck) {
+    if (typeof fck !== 'number' || !Number.isFinite(fck)) return null;
+    if (fck <= 15) return 3.5;
+    if (fck <= 25) return 4.0;
+    if (fck <= 60) return 5.0;
+    return 6.0; // above M-60 (IS 10262 / draft revision)
+  }
+
+  // IS 456 Cl. 9.2.2 / IS 10262: mix-design target mean strength at 28 days = fck + 1.65 s (N/mm²)
+  function targetMean28(fck) {
+    const s = assumedStdDev(fck);
+    return s == null ? null : L.r2(fck + 1.65 * s);
+  }
+
   function evaluate(r, v = L.compute(r)) {
     const items = [];
     let zone = null;
@@ -198,6 +213,13 @@
       const fck = cubeFck(r.grade);
       const is7d = /7\s*-?\s*day/i.test(r.curing || '');
       const isCCRoad = /cc\s*road|c\.c\.\s*road/i.test(`${r.subject || ''} ${r.location || ''}`);
+      const s = assumedStdDev(fck), tms28 = targetMean28(fck);
+      if (tms28 != null) {
+        add(`Target mean strength (M-${fck})`, `${f2(L.r2(tms28 * 10.2))} kg/cm²`,
+          `fck + 1.65 × ${s} = ${f2(fck + 1.65 * s)} N/mm² (IS 456 Cl. 9.2.2 / IS 10262)`, 'info',
+          is7d ? '7-day suggestion is about 65% of this 28-day target mean; the 7-day result below is indicative only.'
+            : 'Mix-design target mean strength at 28 days (assumed standard deviation, IS 456 Table 8). Suggested cube loads aim at this average.');
+      }
       if (isCCRoad && fck != null && fck < 30) {
         add('Grade for CC Road', r.grade, '≥ M-30 (IRC:SP:62)', 'warn', 'M-10 / grades below M-30 are non-compliant for CC Roads.');
       }
@@ -355,7 +377,10 @@
           ['M-30', '28 Days', '≥ 306 (30 MPa)', '—', 'Required minimum for CC Roads'],
         ],
       }],
-      notes: ['Formula in app: Load (t) × 1000 ÷ 225 = Strength (kg/cm²).'],
+      notes: [
+        'Formula in app: Load (t) × 1000 ÷ 225 = Strength (kg/cm²).',
+        'Mix-design target mean strength = fck + 1.65 s (IS 456 Cl. 9.2.2 / IS 10262). Assumed s from IS 456 Table 8: 3.5 (M-10, M-15), 4.0 (M-20, M-25), 5.0 (M-30 to M-60), 6.0 (above M-60) N/mm². Suggested cube loads aim at this average.',
+      ],
     };
     if (type === 'core') return {
       title: 'Concrete Cores (M-30) — IS 456 Cl. 17.4.3 / IS 516 / MoRTH Cl. 602.11.5.4',
@@ -696,7 +721,7 @@
   }
 
   root.Standards = {
-    SAND_ZONES, METAL_GRADED, WMM_LIMITS, WBM_LIMITS, DLC_LIMITS,
+    SAND_ZONES, METAL_GRADED, WMM_LIMITS, WBM_LIMITS, DLC_LIMITS, BINDER_LIMITS, cubeFck, assumedStdDev, targetMean28,
     presetsFor, evaluate, referenceFor, templateRows, importRows, isReferenceWorkbook,
   };
 })(typeof window === 'undefined' ? globalThis : window);
