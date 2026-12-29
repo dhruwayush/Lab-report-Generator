@@ -37,6 +37,7 @@ All strengths, averages, sieve percentages and the PDF are worked out by fixed f
 - Empty fields stop the normal download. "Download anyway" lists them and prints them empty; an average with a missing reading is left empty too.
 - A page cannot be downloaded with wrong entries or a testing date in the future.
 - The core report uses the lab's own correction factor, 0.1n + 0.78. IS 516 gives 0.11n + 0.78.
+- The **Reference & Presets** button shows IS / MoRTH / IRC limits and historical ranges (read-only), fills non-reading template fields (grades, brick sizes, sieve sets, mix designations), and lets you export/import a blank Excel template for real register readings without AI. Imported readings require the same verification tick as copied readings.
 
 Online, jobs are saved in the private Blob store, one file per year, about 20 seconds after the last change. The free Vercel plan includes about 2,000 writes a month and switches storage off for 30 days beyond that. If two devices change the same job, both copies are kept. Uploaded pages are not stored.
 
@@ -44,7 +45,7 @@ Names offered from past jobs come only from finished pages, and are never put in
 
 ## Files
 
-- `public/calc.js` arithmetic and checks, `public/report-pdf.js` page layouts, `public/prompts.js` what Gemini is asked, `public/app.js` the screen
+- `public/calc.js` arithmetic and checks, `public/standards.js` IS / MoRTH / IRC limits, non-reading presets and Excel template import, `public/report-pdf.js` page layouts, `public/prompts.js` what Gemini is asked, `public/app.js` the screen
 - `public/records.js` search, register and saved names, `public/platform.js` login and saving
 - `lib/` the server side: `gemini.js`, `pages.js`, `auth.js`, `jobs.js`. `api/` holds the four addresses the page calls; Vercel runs them online and `server.js` on your own computer
 - `public/vendor` unmodified copies of jsPDF 4.2.1 (MIT), pdf.js 3.11.174 (Apache 2.0) and SheetJS 0.18.5 (Apache 2.0), without their source map links

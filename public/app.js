@@ -390,7 +390,90 @@ function update() {
   $('b-one').disabled = !c.ready; $('b-any').hidden = !c.canBlank; $('blanks').hidden = true;
   markDoubts(r);
   $('b-all').hidden = job.reports.length < 2; $('b-all').disabled = !ready; $('b-all').textContent = `Download all ready (${ready} of ${job.reports.length})`;
+  drawCompliance(r, v);
   drawTabs(); preview();
+}
+function drawCompliance(r, v) {
+  const box = $('compliance'), ev = Standards.evaluate(r, v);
+  box.hidden = !ev.items.length;
+  if (!ev.items.length) return box.replaceChildren();
+  const label = { pass: 'Within limits', fail: 'Outside limit', warn: 'Check', info: 'Note' }[ev.status] || 'Reference';
+  box.replaceChildren(
+    el('div', { className: 'comp-head' }, el('span', { textContent: ev.zone ? `IS / MoRTH Check — ${ev.zone}` : 'IS / MoRTH Check (read-only)' }), el('span', { className: `badge ${ev.status}`, textContent: label })),
+    el('ul', {}, ...ev.items.map(it => el('li', {},
+      el('span', { className: `badge ${it.status}`, textContent: it.status }),
+      el('b', { textContent: it.label }),
+      el('span', { textContent: `${it.value} (limit: ${it.limit})` }),
+      ...(it.note ? [el('small', { textContent: it.note })] : []),
+    ))),
+  );
+}
+function toggleRef(on) {
+  $('ref-panel').hidden = !on; $('b-ref').setAttribute('aria-expanded', on);
+  if (on) drawRefPanel();
+}
+function drawRefPanel() {
+  const r = cur(), panel = $('ref-panel');
+  if (!r || panel.hidden) return;
+  const presets = Standards.presetsFor(r.type), ref = Standards.referenceFor(r.type);
+  const close = el('button', { type: 'button', textContent: 'Close' });
+  close.onclick = () => toggleRef(false);
+  const presetBtns = presets.map(p => {
+    const b = el('button', { type: 'button', textContent: p.label, title: p.note });
+    b.onclick = () => {
+      p.apply(r); changed(); drawForm(); drawRefPanel();
+      say(`Applied preset "${p.label}" (template fields only; readings untouched).`);
+    };
+    return b;
+  });
+  const tplOut = el('button', { type: 'button', textContent: 'Download blank Excel template' });
+  tplOut.onclick = async () => {
+    try { if (!window.XLSX) await loadScript('vendor/xlsx.full.min.js'); } catch (e) { return say(e.say, true); }
+    const rows = Standards.templateRows(r), sheet = XLSX.utils.aoa_to_sheet(rows), book = XLSX.utils.book_new();
+    const widths = rows.reduce((w, row) => { row.forEach((c, i) => { w[i] = Math.max(w[i] || 14, Math.min(48, String(c ?? '').length + 3)); }); return w; }, []);
+    sheet['!cols'] = widths.map(wch => ({ wch }));
+    XLSX.utils.book_append_sheet(book, sheet, 'Lab Readings');
+    const name = `${slug(r.title || TYPES[r.type])}_template.xlsx`;
+    Platform.saveFile(new Blob([XLSX.write(book, { type: 'array', bookType: 'xlsx' })]), name);
+    say(`${name} downloaded. Fill real register numbers only, then import it back here.`);
+  };
+  const tplFile = el('input', { type: 'file', accept: '.xlsx,.xls,.csv' });
+  tplFile.onchange = async e => {
+    const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+    try {
+      if (!window.XLSX) await loadScript('vendor/xlsx.full.min.js');
+      const wb = XLSX.read(await f.arrayBuffer(), { cellDates: true });
+      const first = wb.Sheets[wb.SheetNames[0]];
+      const rows = first ? XLSX.utils.sheet_to_json(first, { header: 1, defval: '' }) : [];
+      const res = Standards.importRows(r, rows, wb.SheetNames);
+      if (res.error) return say(res.error, true);
+      if (res.filled || res.notes.length) { changed(); drawForm(); }
+      const parts = [res.filled ? `${res.filled} reading${res.filled > 1 ? 's' : ''} imported from "${f.name}" (no AI used). Tick the box under the yellow cells after checking against the register.` : 'No readings found in that template.'];
+      if (res.notes.length) parts.push(res.notes.join('; '));
+      if (res.skipped.length) parts.push(`Skipped ${res.skipped.length}: ${res.skipped.slice(0, 4).join('; ')}${res.skipped.length > 4 ? '…' : ''}`);
+      say(parts.join(' '), !res.filled);
+    } catch (err) {
+      console.error(err); say(`"${f.name}" could not be read as an Excel spreadsheet.`, true);
+    }
+  };
+  const tplIn = el('label', { className: 'btn alt' }, 'Import Excel template', tplFile);
+
+  const tables = ref.tables.map(t => el('div', { className: 'scroll' }, el('table', { className: 'ref-table' },
+    el('thead', {}, el('tr', {}, ...t.heads.map(h => el('th', { textContent: h })))),
+    el('tbody', {}, ...t.rows.map(row => el('tr', {}, ...row.map(c => el('td', { textContent: c }))))),
+  )));
+  panel.replaceChildren(
+    el('div', { className: 'ref-head' }, el('h2', { textContent: `${TYPES[r.type]} — Reference & Presets` }), close),
+    el('h3', { textContent: 'Standard presets (template fields only)' }),
+    el('p', { className: 'hint', textContent: 'Sets standard grades, curing periods, brick areas, sample toggles, mix names or sieve lists. Never fills measured readings.' }),
+    el('div', { className: 'preset-grid' }, ...presetBtns),
+    el('h3', { textContent: 'Direct Excel template (real register data, no AI)' }),
+    el('div', { className: 'tpl-bar' }, tplOut, tplIn, el('p', { className: 'hint', textContent: 'Imported readings require checking against the register before download.' })),
+    el('h3', { textContent: ref.title }),
+    el('p', { className: 'hint', textContent: 'Read-only IS / MoRTH / IRC limits and historical observed ranges from PWD_Lab_Tests_Master_Reference.xlsx.' }),
+    ...tables,
+    ...(ref.notes.length ? [el('ul', { className: 'ref-notes' }, ...ref.notes.map(n => el('li', { textContent: n })))] : []),
+  );
 }
 let pTimer, pRun = 0;
 function preview() {
@@ -415,7 +498,7 @@ function view(letter) {
   $('v-letter').setAttribute('aria-pressed', letter); $('v-report').setAttribute('aria-pressed', !letter);
 }
 $('v-letter').onclick = () => view(true); $('v-report').onclick = () => view(false);
-function render() { $('work').hidden = !job.reports.length; if (job.reports.length) { sel = Math.min(sel, job.reports.length - 1); drawForm(); } }
+function render() { $('work').hidden = !job.reports.length; if (job.reports.length) { sel = Math.min(sel, job.reports.length - 1); drawForm(); if (!$('ref-panel').hidden) drawRefPanel(); } }
 
 /* ---------- download ---------- */
 const slug = s => s.normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 70) || 'Lab';
@@ -563,6 +646,7 @@ for (const [drop, inp, go] of [['d-letter', 'f-letter', readLetter], ['d-read', 
 }
 addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => e.preventDefault());
 $('b-stop').onclick = () => busy?.abort();
+$('b-ref').onclick = () => toggleRef($('ref-panel').hidden);
 drawLetter();
 
 const leave = () => { flush(); Platform.jobs.sync(true); };

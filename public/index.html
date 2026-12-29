@@ -45,7 +45,13 @@
   <p class="blank">Or add a page without a letter: <span id="blank-btns"></span></p>
 
   <div id="work" hidden>
-    <div class="scroll" id="tabs" role="tablist" aria-label="Report pages"></div>
+    <div class="work-top">
+      <div class="scroll" id="tabs" role="tablist" aria-label="Report pages"></div>
+      <div class="work-tools">
+        <button id="b-ref" type="button" aria-expanded="false" aria-controls="ref-panel">Reference &amp; Presets</button>
+      </div>
+    </div>
+    <section id="ref-panel" hidden aria-label="Standards reference and presets"></section>
     <div class="cols">
       <form id="form" autocomplete="off"></form>
       <aside>
@@ -57,6 +63,7 @@
         </div>
         <div id="blanks" hidden></div>
         <div id="checks" aria-live="polite"></div>
+        <div id="compliance" hidden aria-live="polite"></div>
         <div id="sheet"><canvas id="canvas" aria-label="Preview of the report page"></canvas></div>
         <div id="letter" hidden></div>
       </aside>
@@ -66,6 +73,7 @@
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/pdf.min.js"></script>
 <script src="calc.js"></script>
+<script src="standards.js"></script>
 <script src="report-pdf.js"></script>
 <script src="records.js"></script>
 <script src="prompts.js"></script>
