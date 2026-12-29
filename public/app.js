@@ -21,7 +21,9 @@ const WHY = {
   rate_limited: 'The Gemini limit is used up for now. Wait a little and try again, or fill the details in by hand.',
   refused: 'Gemini would not read this file. Fill the details in by hand.',
   invalid_json: 'The reading came back incomplete. Try again, with fewer pages at a time.',
-  too_large: 'Those pages are too large to send together. Upload fewer at a time.',
+  too_large: 'A page in that file is too large to send. Scan it again at a lower setting, or upload a photo of it.',
+  too_many: 'That is more than 40 pages, too many to read at once. Upload a file with only the pages of this job.',
+  upload: 'The pages could not be passed on to Gemini. Wait a minute and try again.',
   slow: 'Gemini took too long to answer. Try again, or upload fewer pages at a time.',
   busy: 'Every Gemini model is overloaded just now. Wait a few minutes and try again, or add a page by hand below.',
   offline: 'The server could not be reached. Check the internet connection and try again.',
@@ -29,10 +31,12 @@ const WHY = {
 
 /* ---------- files to pictures ---------- */
 const toBlob = (c, q = 0.88) => new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('picture')), 'image/jpeg', q));
+const MAX = 40; // pages in one reading; lib/gemini.js has the same limit
 async function canvases(file) {
   const out = [];
   if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
     const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
+    if (pdf.numPages > MAX) { pdf.destroy(); throw { code: 'too_many' }; }
     for (let i = 1; i <= pdf.numPages; i++) {
       const page = await pdf.getPage(i), one = page.getViewport({ scale: 1 });
       const vp = page.getViewport({ scale: 2200 / Math.max(one.width, one.height) });
@@ -49,13 +53,10 @@ async function canvases(file) {
   }
   return out;
 }
-// Hosting limits one request to about 4.5 MB, so lower the picture quality before giving up. Never lower the size: handwriting needs it.
+// A smaller picture quality saves time when there are many pages. Never lower the size in pixels: handwriting needs it.
 async function forGemini(pages) {
-  for (const q of [0.88, 0.7, 0.5]) {
-    const images = await Promise.all(pages.map(p => toBlob(p, q)));
-    if (images.reduce((n, b) => n + b.size, 0) < 3.1e6) return images;
-  }
-  throw { code: 'too_large' };
+  const images = await Promise.all(pages.map(p => toBlob(p)));
+  return images.reduce((n, b) => n + b.size, 0) < 3.1e6 ? images : Promise.all(pages.map(p => toBlob(p, 0.7)));
 }
 function loadScript(src) { return new Promise((ok, no) => document.head.append(el('script', { src, onload: ok, onerror: () => no({ say: 'The Excel reader did not load. Check the internet connection and try again.' }) }))); }
 async function sheetText(file) {
@@ -69,9 +70,10 @@ async function gather(files) {
     try {
       if (/\.(xlsx?|csv)$/i.test(f.name)) text += await sheetText(f) + '\n\n'; else pages.push(...await canvases(f));
     } catch (e) {
-      throw e.say ? e : { say: `"${f.name}" could not be opened. Use a PDF without a password, or a JPG or PNG.` };
+      throw e.say || e.code === 'too_many' ? e : { say: `"${f.name}" could not be opened. Use a PDF without a password, or a JPG or PNG.` };
     }
   }
+  if (pages.length > MAX) throw { code: 'too_many' };
   if (text.length > 60000) throw { say: 'That Excel file is too long to read at once. Upload a copy with only the sheet for this job.' };
   return { pages, text };
 }
@@ -87,9 +89,11 @@ async function ask(files, doing, work) {
     const images = await forGemini(got.pages);
     if (busy.signal.aborted) throw { code: 'cancelled' };
     const order = images.length ? `The ${images.length} image(s) are the pages in order.` : 'The readings are in the sheet contents at the end.';
-    const from = Date.now(), tick = () => { const s = Math.round((Date.now() - from) / 1000); $('status-text').textContent = `${doing} ${s} seconds so far. It usually takes under a minute.`; };
+    let from = Date.now(), sent = null;
+    const tick = () => { const s = Math.round((Date.now() - from) / 1000); $('status-text').textContent = sent === null ? `${doing} ${s} seconds so far. It usually takes under a minute.` : `Sending the pages: ${sent} of ${images.length} sent.`; };
+    const step = n => { if (n === null) from = Date.now(); sent = n; tick(); };
     say(doing, false, true); tick(); const clock = setInterval(tick, 5000);
-    let reply; try { reply = await Platform.read(work.prompt(Lab.fmtDate(new Date()), order, got.text), images, busy.signal); } finally { clearInterval(clock); }
+    let reply; try { reply = await Platform.read(work.prompt(Lab.fmtDate(new Date()), order, got.text), images, busy.signal, step); } finally { clearInterval(clock); }
     const ans = reply.answer;
     work.done(Array.isArray(ans) ? ans : Array.isArray(ans?.reports) ? ans.reports : [ans]);
     if (reply.backup) say(`${$('status-text').textContent} The usual Gemini model was slow or busy, so ${reply.model} read this. Check it extra carefully.`);

@@ -26,7 +26,7 @@ GitHub Pages will not work, because it cannot keep the key secret.
 
 ## What uses AI
 
-Only reading an uploaded letter or readings sheet. Those pages are sent to Google's Gemini API. On the unpaid tier, [Google's terms](https://ai.google.dev/gemini-api/terms) say it uses what you send to improve its products and that people may review it, and advise against sending personal or confidential information. On the paid tier it does not use them that way. Client letters carry names, so the paid tier is the safer choice.
+Only reading an uploaded letter or readings sheet. Those pages are sent to Google's Gemini API. Long letters (over about 3 MB) are first held in Google's own file store, page by page, and deleted once they are read. On the unpaid tier, [Google's terms](https://ai.google.dev/gemini-api/terms) say it uses what you send to improve its products and that people may review it, and advise against sending personal or confidential information. On the paid tier it does not use them that way. Client letters carry names, so the paid tier is the safer choice.
 
 All strengths, averages, sieve percentages and the PDF are worked out by fixed formulas in the browser. Pages can also be filled in completely by hand.
 
@@ -46,7 +46,7 @@ Names offered from past jobs come only from finished pages, and are never put in
 
 - `public/calc.js` arithmetic and checks, `public/report-pdf.js` page layouts, `public/prompts.js` what Gemini is asked, `public/app.js` the screen
 - `public/records.js` search, register and saved names, `public/platform.js` login and saving
-- `lib/` the server side: `gemini.js`, `auth.js`, `jobs.js`. `api/` holds the three addresses the page calls; Vercel runs them online and `server.js` on your own computer
+- `lib/` the server side: `gemini.js`, `pages.js`, `auth.js`, `jobs.js`. `api/` holds the four addresses the page calls; Vercel runs them online and `server.js` on your own computer
 - `public/vendor` unmodified copies of jsPDF 4.2.1 (MIT), pdf.js 3.11.174 (Apache 2.0) and SheetJS 0.18.5 (Apache 2.0), without their source map links
 
 Run the tests with `npm test`.

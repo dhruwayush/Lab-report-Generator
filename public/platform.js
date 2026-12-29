@@ -78,7 +78,22 @@
     async logout() { await sync(); if (waiting().length) throw { code: 'unsaved' }; await api('/api/login', { method: 'DELETE' }); },
 
     // Resolves with {answer, model, backup}; rejects with {code}
-    async read(prompt, images, signal) { return api('/api/read', { method: 'POST', signal, body: { prompt, images: await Promise.all(images.map(base64)) } }); },
+    // One request can carry about 4.5 MB, so more pages than that go up one by one first. step(n) tells how many have gone.
+    async read(prompt, images, signal, step = () => {}) {
+      if (images.reduce((n, b) => n + b.size, 0) < 3.1e6) return api('/api/read', { method: 'POST', signal, body: { prompt, images: await Promise.all(images.map(base64)) } });
+      const pages = []; let next = 0, gone = 0;
+      const send = async () => {
+        while (next < images.length) {
+          const i = next++, body = { image: await base64(images[i]) };
+          const go = () => api('/api/page', { method: 'POST', signal, body });
+          pages[i] = (await go().catch(e => { if (!['offline', 'failed', 'upload'].includes(e.code)) throw e; return go(); })).name;
+          step(++gone);
+        }
+      };
+      step(0); await Promise.all([send(), send(), send()]).catch(e => { next = images.length; throw e; });
+      step(null);
+      return api('/api/read', { method: 'POST', signal, body: { prompt, pages } });
+    },
 
     saveFile(blob, filename) {
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename;

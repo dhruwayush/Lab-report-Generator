@@ -3,7 +3,7 @@ const http = require('node:http'), fs = require('node:fs'), path = require('node
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
 
 // The same files Vercel runs online
-const API = { '/api/read': require('./api/read'), '/api/login': require('./api/login'), '/api/jobs': require('./api/jobs') };
+const API = { '/api/read': require('./api/read'), '/api/page': require('./api/page'), '/api/login': require('./api/login'), '/api/jobs': require('./api/jobs') };
 const ROOT = path.join(__dirname, 'public'), MAX = 20e6;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript' };
 

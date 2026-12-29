@@ -1,5 +1,5 @@
 const test = require('node:test'), assert = require('node:assert');
-const { read } = require('../lib/gemini');
+const { read } = require('../lib/gemini'), { keep, drop } = require('../lib/pages');
 const body = { prompt: 'hi', images: ['AAAA'] }, env = { GEMINI_API_KEY: 'k' };
 const answer = (json, status = 200) => async () => ({ ok: status < 400, status, json: async () => json });
 const says = (text, finishReason = 'STOP') => answer({ candidates: [{ finishReason, content: { parts: [{ text: 'thinking', thought: true }, { text }] } }] });
@@ -43,4 +43,23 @@ test('failures become plain codes', async () => {
   assert.equal(await code(answer({}, 404)), 'bad_model');
   assert.equal(await code(says('[{"type":', 'MAX_TOKENS')), 'invalid_json');
   assert.equal(await code(answer({ promptFeedback: { blockReason: 'OTHER' } })), 'refused');
+});
+test('a long letter: pages go up one by one, are read by name in order, and are deleted', async () => {
+  const calls = [], jpeg = Buffer.from([0xff, 0xd8, 1, 2]).toString('base64');
+  const google = async (u, o) => { calls.push([o.method, u, o.headers]); return answer(o.method === 'DELETE' ? {} : { file: { name: 'files/abc-1', uri: 'x' } })(); };
+  assert.deepEqual(await keep(jpeg, { env, fetch: google }), { status: 200, body: { name: 'files/abc-1' } });
+  assert.equal(calls[0][2]['x-goog-api-key'], 'k'); assert.equal(calls[0][2]['x-goog-upload-protocol'], 'raw');
+  let sent; const ask = pages => read({ body: { prompt: 'hi', pages }, env, fetch: async (u, o) => { sent = JSON.parse(o.body).contents[0].parts; return says('[]')(); } });
+  assert.equal((await ask(['files/b2', 'files/a1'])).status, 200);
+  assert.deepEqual(sent.map(p => p.file_data?.file_uri || p.text), ['https://generativelanguage.googleapis.com/v1beta/files/b2', 'https://generativelanguage.googleapis.com/v1beta/files/a1', 'hi']);
+  await drop(['files/a1'], { env, fetch: google }); assert.deepEqual(calls[1].slice(0, 2), ['DELETE', 'https://generativelanguage.googleapis.com/v1beta/files/a1']);
+  for (const bad of ['https://evil.example/x', 'files/../models', 'files/a/b', 7]) assert.equal((await ask([bad])).status, 400);
+  assert.equal((await ask(Array(41).fill('files/a'))).status, 400);
+});
+test('a page that cannot go up is tried twice, then says so; only JPEG is accepted', async () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 1]).toString('base64'); let n = 0;
+  assert.equal((await keep(jpeg, { env, fetch: async () => { n++; return answer({}, 500)(); } })).body.code, 'upload'); assert.equal(n, 2);
+  assert.equal((await keep(jpeg, { env, fetch: answer({}, 403) })).body.code, 'bad_key');
+  for (const bad of [undefined, 'AAAA', {}]) assert.equal((await keep(bad, { env, fetch: never })).status, 400);
+  await drop(['files/a1'], { env, fetch: never }); // a failed clean-up is not an error
 });
