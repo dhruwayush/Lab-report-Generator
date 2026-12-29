@@ -54,3 +54,25 @@ test('jobs: odd input is refused', async () => {
   for (const c of [null, [], [{}], [{ id: '__proto__', rev: 0, body: body('x') }], [{ id: '../x/y', rev: 0, body: body('x') }], [{ id: '2026-aaaa', rev: 0, body: { a: 1 } }], [{ id: '2026-aaaa', rev: 0, body: body('x'.repeat(400000)) }]]) assert.equal(await jobs.save(memory(), c), null);
   assert.equal(jobs.yearOf('2099-aaaa'), 'old');
 });
+test('jobs: a file big enough to come back compressed can still be saved again', async () => {
+  // Stands in for the real store: a compressed answer has a weak tag, and a write refuses that tag
+  class BlobPreconditionFailedError extends Error {}
+  const files = new Map(); let n = 0;
+  const store = {
+    BlobPreconditionFailedError,
+    async get(f) { const b = files.get(f); return b ? { statusCode: 200, stream: b.text, blob: { etag: (b.text.length > 1000 ? 'W/' : '') + b.tag } } : null; },
+    async put(f, text, { ifMatch, allowOverwrite }) {
+      const b = files.get(f); if (b && !allowOverwrite) throw new Error('This blob already exists');
+      if (ifMatch && ifMatch !== b?.tag) throw new BlobPreconditionFailedError('ETag mismatch');
+      files.set(f, { text, tag: `"t${++n}"` });
+    },
+  };
+  const at = require.resolve('@vercel/blob'), was = require.cache[at];
+  require.cache[at] = { id: at, filename: at, loaded: true, exports: store };
+  try {
+    const d = jobs.blobDisk(), id = '2026-aaaa';
+    await jobs.save(d, [{ id, rev: 0, body: body('x'.repeat(3000)) }]);
+    assert.deepEqual(await jobs.save(d, [{ id, rev: 1, body: body('y'.repeat(3000), 'A', 2) }]), [{ id, rev: 2 }]);
+    assert.equal(await d.write('jobs/2026.json', '{}', '"t1"'), false); // an old tag is still refused
+  } finally { if (was) require.cache[at] = was; else delete require.cache[at]; }
+});

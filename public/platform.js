@@ -18,7 +18,7 @@
   /* Saved jobs. Online: the server has the finished copy, and this browser keeps only what has not reached it yet.
      Without a password or storage on the server: this browser keeps everything, as in the first version. */
   let online = false, years = [], jobs = new Map(); // id -> {body, rev, dirty}
-  let timer, sending = null, tell = () => {};
+  let timer, sending = null, failures = 0, tell = () => {};
   const WAIT = 20000; // the free storage plan allows about 2,000 writes a month, so save after a pause and not on every key
   const newId = () => `${new Date().getFullYear()}-${Math.random().toString(36).slice(2, 12)}`;
   function me() { let id = localStorage.getItem(ME); if (!id) localStorage.setItem(ME, id = Math.random().toString(36).slice(2, 12)); return id; }
@@ -63,9 +63,10 @@
         } else { j.rev = s.rev; if (j.body === sent.get(s.id)) { j.dirty = false; if (!j.body) jobs.delete(s.id); } }
         remember(s.id);
       }
-      tell(waiting().length ? 'waiting' : 'saved', moved);
+      failures = 0; tell(waiting().length ? 'waiting' : 'saved', moved);
       if (waiting().length) later();
-    }).catch(e => { tell(e.code === 'login' ? 'login' : 'failed'); if (e.code !== 'login') later(60000); }).finally(() => { if (sending === run) sending = null; });
+    }).catch(e => { tell(e.code === 'login' ? 'login' : 'failed'); if (e.code !== 'login') later(Math.min(60000 * 2 ** failures++, 900000)); }) // 1, 2, 4, 8, then 15 minutes: failed tries may count towards the plan's limit
+      .finally(() => { if (sending === run) sending = null; });
     return sending = run;
   }
   function later(ms = WAIT) { clearTimeout(timer); timer = setTimeout(() => sync(), ms); }
