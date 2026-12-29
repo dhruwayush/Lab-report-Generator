@@ -109,12 +109,15 @@ test('Excel template round-trip imports real readings and requires verification 
   rows[5][1] = '58.5';
   rows[6][1] = 'bad-text';
   rows[7][1] = '60.2';
+  rows.push(['C4', '61.0']);
   const res = S.importRows(cube, rows, ['Lab Readings']);
   assert.equal(res.filled, 2);
   assert.equal(res.skipped.length, 1);
+  assert.ok(res.notes.some(n => /1 extra cube row/i.test(n)));
   assert.deepEqual(cube.loads, ['58.5', '', '60.2']);
   assert.equal(cube.test, '15/12/2026');
   assert.equal(cube.fromPhoto, true);
+  assert.equal(cube.readingSource, 'excel');
   assert.equal(cube.checked, false);
 
   const soil = L.blank('soil');

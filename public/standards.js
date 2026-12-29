@@ -42,10 +42,12 @@
     7: [0, 5],     // 0.075mm
   };
 
-  // MoRTH Table 400-8 — WBM Coarse Aggregate (keyed by mm)
+  // MoRTH Table 400-8 / 400-9 (WBM) and Table 400-1 Grading III (GSB) — keyed by mm
   const WBM_LIMITS = {
+    'WBM G-I':   { 125: [100, 100], 90: [90, 100], 63: [25, 60], 45: [0, 15], 22.4: [0, 5] },
     'WBM G-II':  { 90: [100, 100], 63: [90, 100], 53: [25, 75], 45: [0, 15], 22.4: [0, 5] },
     'WBM G-III': { 63: [100, 100], 53: [95, 100], 45: [65, 90], 22.4: [0, 10], 11.2: [0, 5] },
+    'GSB':       { 53: [100, 100], 26.5: [55, 75], 4.75: [10, 30] },
   };
 
   // IRC:SP:49 / MoRTH Table 600-1 — DLC fines limits (keyed by mm)
@@ -159,21 +161,14 @@
       if (inBand(p600, table[0.6])) {
         const outside = Object.entries(SAND_SIEVE_MM)
           .filter(([i, mm]) => pass[+i] != null && !inBand(pass[+i], table[mm]))
-          .map(([, mm]) => `${mm >= 1 ? mm + ' mm' : Math.round(mm * 1000) + ' µm'} (${f2(pass[+Object.keys(SAND_SIEVE_MM).find(k => SAND_SIEVE_MM[k] === mm)])}% vs ${fmtBand(table[mm])})`);
+          .map(([i, mm]) => `${mm >= 1 ? mm + ' mm' : Math.round(mm * 1000) + ' µm'} (${f2(pass[+i])}% vs ${fmtBand(table[mm])})`);
         return { zone, table, outside };
       }
     }
     return { zone: 'Outside Zones I–IV', table: null, outside: [`600 µm (${f2(p600)}%)`] };
   }
 
-  function cubeFck(grade) {
-    const g = String(grade || '');
-    if (/\b1\s*:\s*1\.5\s*:\s*3\b/.test(g)) return 20;
-    if (/\b1\s*:\s*2\s*:\s*4\b/.test(g)) return 15;
-    if (/\b1\s*:\s*3\s*:\s*6\b/.test(g)) return 10;
-    const m = /M\s*-?\s*(\d+(\.\d+)?)/i.exec(g);
-    return m ? parseFloat(m[1]) : null;
-  }
+  const cubeFck = L.cubeFck;
 
   // IS 456:2000 Table 8 / IS 10262: assumed standard deviation (N/mm²) when 30 test results are not available.
   function assumedStdDev(fck) {
@@ -216,7 +211,7 @@
       const s = assumedStdDev(fck), tms28 = targetMean28(fck);
       if (tms28 != null) {
         add(`Target mean strength (M-${fck})`, `${f2(L.r2(tms28 * 10.2))} kg/cm²`,
-          `fck + 1.65 × ${s} = ${f2(fck + 1.65 * s)} N/mm² (IS 456 Cl. 9.2.2 / IS 10262)`, 'info',
+          `fck + 1.65 × ${s} = ${f2(tms28)} N/mm² (IS 456 Cl. 9.2.2 / IS 10262)`, 'info',
           is7d ? '7-day suggestion is about 65% of this 28-day target mean; the 7-day result below is indicative only.'
             : 'Mix-design target mean strength at 28 days (assumed standard deviation, IS 456 Table 8). Suggested cube loads aim at this average.');
       }
@@ -236,7 +231,7 @@
     }
 
     if (r.type === 'core') {
-      const fck = L.num((/\d+(\.\d+)?/.exec(r.grade) || [''])[0]);
+      const fck = cubeFck(r.grade) ?? L.num((/\d+(\.\d+)?/.exec(r.grade) || [''])[0]);
       v.rows.forEach((o, i) => {
         if (o.n != null) {
           const valid = o.n >= 1.0 && o.n <= 2.0;
@@ -449,16 +444,19 @@
       notes: ['AIV ≤ 30%, Combined Flakiness & Elongation ≤ 35%, LA Abrasion ≤ 40%.'],
     };
     if (type === 'wbm') return {
-      title: 'WBM (MoRTH Table 400-8) & GSB',
+      title: 'WBM (MoRTH Table 400-8 / 400-9) & GSB (Table 400-1 Grading III)',
       tables: [{
-        heads: ['Sieve', 'WBM Grade-II', 'WBM Grade-III'],
+        heads: ['Sieve', 'WBM Grade-I', 'WBM Grade-II', 'WBM Grade-III', 'GSB (Gr-III)'],
         rows: [
-          ['90 mm', '100%', '—'],
-          ['63 mm', '90 – 100%', '100%'],
-          ['53 mm', '25 – 75%', '95 – 100%'],
-          ['45 mm', '0 – 15%', '65 – 90%'],
-          ['22.4 mm', '0 – 5%', '0 – 10%'],
-          ['11.2 mm', '—', '0 – 5%'],
+          ['125 mm', '100%', '—', '—', '—'],
+          ['90 mm', '90 – 100%', '100%', '—', '—'],
+          ['63 mm', '25 – 60%', '90 – 100%', '100%', '—'],
+          ['53 mm', '—', '25 – 75%', '95 – 100%', '100%'],
+          ['45 mm', '0 – 15%', '0 – 15%', '65 – 90%', '—'],
+          ['26.5 mm', '—', '—', '—', '55 – 75%'],
+          ['22.4 mm', '0 – 5%', '0 – 5%', '0 – 10%', '—'],
+          ['11.2 mm', '—', '—', '0 – 5%', '—'],
+          ['4.75 mm', '—', '—', '—', '10 – 30%'],
         ],
       }],
       notes: ['AIV ≤ 30%, Combined F&E ≤ 35%, LA Abrasion ≤ 40%. Historical sheets flagged copy-pasted sieve weights across Grade I/II/III.'],
@@ -599,12 +597,18 @@
     }
 
     const findRow = pred => rows.findIndex(pred);
+    const noteExtra = (headerIdx, count, label, cols) => {
+      if (headerIdx < 0) return;
+      const extra = rows.slice(headerIdx + 1 + count).filter(row => row && cols.some(c => clean(row[c]) !== '')).length;
+      if (extra) result.notes.push(`${extra} extra ${label} row${extra > 1 ? 's were' : ' was'} not imported because this page only has ${count} slot${count > 1 ? 's' : ''}. Add more rows first, then import again.`);
+    };
     if (r.type === 'cube') {
       const h = findRow(x => /^specimen$/i.test(clean(x[0])));
       if (h >= 0) r.loads.forEach((_, i) => {
         const row = rows[h + 1 + i]; if (!row) return;
         put(r.loads, i, row[1], `Cube ${i + 1} load`);
       });
+      noteExtra(h, r.loads.length, 'cube', [1]);
     } else if (r.type === 'brick') {
       const h = findRow(x => /^specimen$/i.test(clean(x[0])));
       if (h >= 0) r.loads.forEach((_, i) => {
@@ -613,6 +617,7 @@
         put(r.wet, i, row[2], `Brick ${i + 1} wet wt`);
         put(r.loads, i, row[3], `Brick ${i + 1} load`);
       });
+      noteExtra(h, r.loads.length, 'brick', [1, 2, 3]);
     } else if (r.type === 'core') {
       const h = findRow(x => /^specimen$/i.test(clean(x[0])));
       if (h >= 0) r.loads.forEach((_, i) => {
@@ -621,6 +626,7 @@
         put(r.d, i, row[2], `Core ${i + 1} dia`);
         put(r.loads, i, row[3], `Core ${i + 1} load`);
       });
+      noteExtra(h, r.loads.length, 'core', [1, 2, 3]);
     } else if (r.type === 'sand') {
       let curKey = null;
       for (const row of rows) {
@@ -681,6 +687,7 @@
             if (s && list.some(x => x.key === s.key)) put(m.ret, s.key, row[c], `${lbl} ${s.mm} mm`);
           }
         });
+        noteExtra(h, r.rows.length, 'mix', Array.from({ length: Math.max(0, heads.length - 1) }, (_, idx) => idx + 1));
       }
     } else if (r.type === 'soil') {
       const h = findRow(x => /^sample$/i.test(clean(x[0])));
@@ -699,6 +706,7 @@
             if (sv && list.some(x => x.key === sv.key)) put(s.ret, sv.key, row[c], `${lbl} ${sv.mm} mm`);
           }
         });
+        noteExtra(h, r.rows.length, 'sample', Array.from({ length: Math.max(0, heads.length - 3) }, (_, idx) => idx + 3));
       }
     } else if (r.type === 'density') {
       const h = findRow(x => /^point$/i.test(clean(x[0])));
@@ -711,17 +719,19 @@
         put(p, 'w', row[4], `${lbl} moisture`);
         put(p, 'mdd', row[5], `${lbl} MDD`);
       });
+      noteExtra(h, r.rows.length, 'point', [1, 2, 3, 4, 5]);
     }
 
     if (result.filled > 0) {
       r.fromPhoto = true;
+      r.readingSource = 'excel';
       r.checked = false;
     }
     return result;
   }
 
   root.Standards = {
-    SAND_ZONES, METAL_GRADED, WMM_LIMITS, WBM_LIMITS, DLC_LIMITS, BINDER_LIMITS, cubeFck, assumedStdDev, targetMean28,
+    SAND_ZONES, SAND_SIEVE_MM, METAL_GRADED, WMM_LIMITS, WBM_LIMITS, DLC_LIMITS, BINDER_LIMITS, cubeFck, assumedStdDev, targetMean28,
     presetsFor, evaluate, referenceFor, templateRows, importRows, isReferenceWorkbook,
   };
 })(typeof window === 'undefined' ? globalThis : window);

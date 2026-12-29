@@ -98,6 +98,16 @@
   }
   const isNP = v => /^\s*n\.?\s*p\.?\s*$/i.test(v || ''); // non-plastic
 
+  function cubeFck(grade) {
+    const g = String(grade || '');
+    if (/\b1\s*:\s*1\.5\s*:\s*3\b/.test(g)) return 20;
+    if (/\b1\s*:\s*2\s*:\s*4\b/.test(g)) return 15;
+    if (/\b1\s*:\s*3\s*:\s*6\b/.test(g)) return 10;
+    const m = /M\s*-?\s*(\d+(\.\d+)?)/i.exec(g);
+    if (m) return parseFloat(m[1]);
+    return null;
+  }
+
   function compute(r) {
     if (r.type === 'bitumen') return { rows: r.rows.map(m => ({ bit: binder(m), aiv: pct(m.aivP, m.aivW), ...grading(m) })) };
     if (r.type === 'soil') return { rows: r.rows.map(s => {
@@ -136,7 +146,7 @@
         return o;
       });
       const all = rows.length && rows.every(o => o.final != null), avg = all ? r2(mean(rows.map(o => o.final))) : null;
-      const fck = num((/\d+(\.\d+)?/.exec(r.grade) || [''])[0]);
+      const fck = cubeFck(r.grade) ?? num((/\d+(\.\d+)?/.exec(r.grade) || [''])[0]);
       const remark = avg != null && ok(fck) ? (avg >= 0.85 * fck && rows.every(o => o.final >= 0.75 * fck) ? 'Pass' : 'Fail') : '';
       return { rows, avg, remark };
     }
@@ -380,7 +390,7 @@
       if (o.ret) own(o, x.ret);
     });
     if (n) {
-      r.fromPhoto = true; r.checked = false;
+      r.fromPhoto = true; r.readingSource = 'photo'; r.checked = false;
       if (r.loads && scale !== 1) r.unsure.push(`Loads on the sheet were in ${unit}; converted to ${r.type === 'core' ? 'N' : 'tonnes'}`);
     }
     const t = parseDate(text(raw.test)); if (t && 'test' in r) r.test = fmtDate(t);
@@ -388,5 +398,5 @@
     return n;
   }
 
-  root.Lab = { SAND_SIEVES, WMM_SIEVES, SAMPLES, TYPES, MIXES, WBM, mixRow, soilRow, point, sieveList, openDoubts, blank, num, ok, r2, parseDate, fmtDate, days, compute, check, fromLetter, applyReadings, NON_LATIN };
+  root.Lab = { SAND_SIEVES, WMM_SIEVES, SAMPLES, TYPES, MIXES, WBM, mixRow, soilRow, point, sieveList, openDoubts, blank, num, ok, r2, parseDate, fmtDate, days, cubeFck, compute, check, fromLetter, applyReadings, NON_LATIN };
 })(typeof window === 'undefined' ? globalThis : window);
