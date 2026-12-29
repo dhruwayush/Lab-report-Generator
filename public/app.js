@@ -261,34 +261,81 @@ function sievePart(at, o, key) {
 const result = (key, label, unit = '') => { const b = el('b'); b.dataset.o = key; b.dataset.label = label; b.dataset.unit = unit; return el('div', { className: 'foot' }, b); };
 const aivPart = () => [el('h3', { textContent: 'Impact value, if tested' }), grid(2, field('Sample weight (g)', 'aivW', true), field('Weight passing 2.36mm (g)', 'aivP', true)), result('aiv', 'Impact value')];
 
+let suggestUndo = null;
+const suggestOpts = { cubeTarget: 'mean', sandZone: 'Zone II', soilNP: false };
 function drawForm() {
   const r = cur(), f = $('form'); f.replaceChildren(); if (!r) return;
   const at = document.activeElement?.id;
   if (r.unsure.length) {
     const done = el('button', { type: 'button', textContent: 'Checked, hide this' });
-    done.onclick = () => { r.unsure = []; changed(); drawForm(); };
+    done.onclick = () => { r.unsure = []; r.suggestNotes = []; changed(); drawForm(); };
     f.append(el('div', { className: 'unsure' }, el('b', { textContent: 'Check these against the paper' }), el('ul', {}, ...r.unsure.map(t => el('li', { textContent: t }))), done));
   }
   f.append(el('h2', { textContent: 'Readings' }));
-  // Example readings inside the IS / MoRTH limits, only on a click and always left needing the register tick.
-  const suggest = () => {
-    const res = Suggest.readings(r);
-    if (!res.filled) return say(res.notes.join(' ') || 'No readings could be suggested for this page.', true);
+  // Example readings inside the IS / MoRTH limits, only on a click and always left needing verification.
+  const runSuggest = mode => {
+    const snap = plain(r);
+    const res = Suggest.readings(r, { ...suggestOpts, mode });
+    if (!res.filled) return say(res.notes.join(' ') || (mode === 'blanks' ? 'No blank reading groups left to fill.' : 'No readings could be suggested for this page.'), true);
+    suggestUndo = { id: r.id, snap };
     changed(); drawForm(); if (!$('ref-panel').hidden) drawRefPanel();
     const extra = res.notes.length ? ' ' + res.notes.join(' ') : '';
-    say(`${res.filled} reading${res.filled > 1 ? 's' : ''} suggested from IS / MoRTH limits and marked for checking. Compare them with the register (or replace them with the measured values), then tick the box.${extra}`);
+    say(`${res.filled} reading${res.filled > 1 ? 's' : ''} ${mode === 'blanks' ? 'filled into blank cells' : 'suggested'} from IS / MoRTH limits and marked for checking. Verify or replace them against the register, then tick the box.${extra}`);
   };
-  const sb = el('button', { type: 'button', className: 'btn alt', textContent: 'Suggest readings (IS / MoRTH)' });
-  if (Suggest.hasReadings(r)) twice(sb, 'Tap again to replace the readings', suggest);
-  else sb.onclick = suggest;
-  f.append(el('div', { className: 'suggest-bar' }, sb,
-    el('p', { className: 'hint', textContent: 'Fills example readings that meet the IS / MoRTH limits for the grade, material or samples selected. Not measured values: the register tick is still needed.' })));
+  const barItems = [];
+  if (r.type === 'cube') {
+    const selTarget = el('select', { ariaLabel: 'Cube strength target' },
+      el('option', { value: 'mean', textContent: 'Target mean (fck + 1.65s)', selected: suggestOpts.cubeTarget === 'mean' }),
+      el('option', { value: 'min', textContent: 'Just above min (fck)', selected: suggestOpts.cubeTarget === 'min' }));
+    selTarget.onchange = () => { suggestOpts.cubeTarget = selTarget.value; };
+    barItems.push(selTarget);
+  } else if (r.type === 'sand') {
+    const selZone = el('select', { ariaLabel: 'Sand grading zone' },
+      ...['Zone II', 'Zone I', 'Zone III'].map(z => el('option', { value: z, textContent: z === 'Zone II' ? 'Zone II (RCC)' : z, selected: suggestOpts.sandZone === z })));
+    selZone.onchange = () => { suggestOpts.sandZone = selZone.value; };
+    barItems.push(selZone);
+  } else if (r.type === 'soil') {
+    const selPl = el('select', { ariaLabel: 'Soil plasticity' },
+      el('option', { value: 'plastic', textContent: 'Plastic (LL / PL)', selected: !suggestOpts.soilNP }),
+      el('option', { value: 'np', textContent: 'Non-plastic (NP)', selected: suggestOpts.soilNP }));
+    selPl.onchange = () => { suggestOpts.soilNP = selPl.value === 'np'; };
+    barItems.push(selPl);
+  }
+  const hasSome = Suggest.hasReadings(r);
+  const sb = el('button', { type: 'button', className: 'btn alt', textContent: hasSome ? 'Suggest new readings' : 'Suggest readings (IS / MoRTH)' });
+  if (hasSome) twice(sb, 'Tap again to replace all', () => runSuggest('replace'));
+  else sb.onclick = () => runSuggest('replace');
+  barItems.push(sb);
+  if (hasSome) {
+    const fb = el('button', { type: 'button', textContent: 'Fill blanks only' });
+    fb.onclick = () => runSuggest('blanks');
+    barItems.push(fb);
+  }
+  if (suggestUndo && suggestUndo.id === r.id) {
+    const ub = el('button', { type: 'button', textContent: 'Undo last suggest' });
+    ub.onclick = () => {
+      Object.keys(r).forEach(k => delete r[k]);
+      Object.assign(r, suggestUndo.snap);
+      suggestUndo = null;
+      changed(); drawForm(); if (!$('ref-panel').hidden) drawRefPanel();
+      say('Restored the readings from before the last suggestion.');
+    };
+    barItems.push(ub);
+  }
+  f.append(el('div', { className: 'suggest-bar' }, ...barItems,
+    el('p', { className: 'hint', textContent: 'Fills varied example readings inside IS / MoRTH limits for the selected grade, material or zone. Not measured values: verification is still required.' })));
   if ('test' in r) f.append(grid(2, field('Date of testing', 'test', true), field('Curing period', 'curing')));
   f.append(...readingsPart(r));
   if (r.fromPhoto) {
     const c = el('input', { type: 'checkbox', checked: r.checked, id: 'checked' });
     c.onchange = () => { r.checked = c.checked; changed(); update(); };
-    f.append(el('label', { className: 'tick' }, c, 'I compared these readings with the register'));
+    const tickLabel = r.readingSource === 'suggested'
+      ? 'I replaced or verified these suggested values against the register'
+      : r.readingSource === 'excel'
+        ? 'I compared these imported Excel readings with the register'
+        : 'I compared these readings with the register';
+    const badge = r.readingSource === 'suggested' ? [el('span', { className: 'badge warn', textContent: 'Suggested values' })] : [];
+    f.append(el('div', { className: 'tick-wrap' }, el('label', { className: 'tick' }, c, tickLabel), ...badge));
   }
   f.append(el('h2', { textContent: 'Report details', style: 'margin-top:28px' }), grid(2, field('Memo No.', 'memo', true), field('Report date', 'date', true)));
   if (r.type === 'core') f.append(...contractorPart(r), area('Name of ULB, work, contractor and work order', 'ulb'), field('Name of work', 'work'), grid(2, field('Grade', 'grade'), field('Date of casting', 'cast')));
@@ -434,7 +481,7 @@ function drawRefPanel() {
   const presetBtns = presets.map(p => {
     const b = el('button', { type: 'button', textContent: p.label, title: p.note });
     b.onclick = () => {
-      p.apply(r); changed(); drawForm(); drawRefPanel();
+      p.apply(r); r.checked = false; changed(); drawForm(); drawRefPanel();
       say(`Applied preset "${p.label}" (template fields only; readings untouched).`);
     };
     return b;

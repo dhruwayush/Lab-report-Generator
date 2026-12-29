@@ -54,7 +54,7 @@
 
   /* ---------- search ---------- */
   const fold = s => String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
-  const textOf = r => fold([L.TYPES[r.type], r.title, r.memo, r.date, ...(r.to || []), r.subject, r.reference, r.location, r.ulb, r.work, r.grade, r.cast, r.test, r.material, r.kind, ...(r.rows || []).flatMap(x => [x.name, x.loc])].filter(Boolean).join(' '));
+  const textOf = r => fold([L.TYPES[r.type], r.title, r.memo, r.date, ...(r.to || []), r.subject, r.reference, r.location, r.ulb, r.work, r.grade, r.cast, r.test, r.material, r.kind, ...(r.marks || []), ...(r.rows || []).flatMap(x => [x.name, x.loc, x.admix])].filter(Boolean).join(' '));
   // Every word typed must be found somewhere in the report
   const matches = (r, query, type) => (!type || r.type === type) && fold(query).split(/\s+/).filter(Boolean).every(w => textOf(r).includes(w));
 
@@ -74,14 +74,16 @@
     return r.rows.map((p, i) => `${p.loc}: ${v.rows[i].comp == null ? '-' : f2(v.rows[i].comp) + ' %'}`).join(', ');
   }
   const HEADS = ['S. No.', 'Memo No.', 'Report date', 'Test', 'Office', 'Subject / work', 'Contractor', "Client's letter", 'Location', 'Grade', 'Date of casting', 'Date of testing', 'Result', 'Status'];
-  const WIDTHS = [6, 10, 12, 13, 34, 70, 28, 36, 18, 10, 13, 13, 30, 16];
+  const WIDTHS = [6, 10, 12, 13, 34, 70, 28, 36, 18, 10, 13, 13, 30, 22];
   // One row per report page. A result is given only for a page that may be issued, or was downloaded with blanks on purpose.
   function register(reports, today = new Date()) {
     const when = r => (L.parseDate(r.date) || L.parseDate(r.test) || new Date(9999, 0)).getTime();
     return [HEADS, ...reports.slice().sort((a, b) => when(a) - when(b)).map((r, i) => {
       const c = L.check(r, today), withBlanks = !c.ready && r.blankOk && c.canBlank;
+      const baseStatus = c.ready ? 'Ready' : withBlanks ? 'Issued with blanks' : c.held ? 'On hold' : 'Not finished';
+      const status = r.readingSource === 'suggested' ? `${baseStatus} (suggested)` : baseStatus;
       return [i + 1, r.memo, r.date, L.TYPES[r.type], r.type === 'core' ? '' : r.to.map(has).filter(Boolean).join(', '), r.type === 'core' ? r.ulb : r.subject, contractorOf(r), r.type === 'core' ? '' : r.reference,
-        r.type === 'core' ? '' : r.location, r.grade || r.kind || '', r.cast || '', r.test || '', c.ready || withBlanks ? resultOf(r) : '', c.ready ? 'Ready' : withBlanks ? 'Issued with blanks' : c.held ? 'On hold' : 'Not finished'];
+        r.type === 'core' ? '' : r.location, r.grade || r.kind || '', r.cast || '', r.test || '', c.ready || withBlanks ? resultOf(r) : '', status];
     })];
   }
 
